@@ -138,7 +138,7 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
         protected void onCreate(Bundle state) {
             super.onCreate(state);
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            tvWebView = createWebView(TvPresentation.this);
+            tvWebView = createWebView(MainActivity.this);
             tvBridge = new GigenWebBridge(MainActivity.this, "shell.html");
             tvWebView.addJavascriptInterface(tvBridge, "GigenWeb");
             setContentView(tvWebView);
