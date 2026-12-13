@@ -1,0 +1,176 @@
+# ================================================================
+#  سير عمل: إضافة لعبة جديدة لجيرين لايت من ملف zip (بدون بناء APK)
+#  ضع هذا الملف في المستودع هنا:  .github/workflows/add-game.yml
+#  الأماكن اللي تعبيها فيها العلامة  ← عبّي   (كلها في الجزء اللي تحت مباشرة)
+# ================================================================
+name: إضافة لعبة جديدة
+
+on:
+  # (1) يدوي: Actions ← إضافة لعبة جديدة ← Run workflow ← اكتب اسم ملف الـzip
+  workflow_dispatch:
+    inputs:
+      zip_name:
+        description: 'اسم ملف الـzip (مثال: space-race.zip) موجود داخل مجلد الرفع'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: add-game
+  cancel-in-progress: false
+
+env:
+  BRANCH: main                                    # ← عبّي: اسم الفرع الرئيسي
+  INCOMING_DIR: incoming                          # ← عبّي: مجلد رفع ملفات الـzip داخل المستودع
+  ASSETS_DIR: GigenLite/app/src/main/assets       # ← عبّي: مسار مجلد assets داخل المستودع
+
+jobs:
+  add-game:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BRANCH }}
+
+      - name: تحديد ملفات الـzip
+        id: pick
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            F="$INCOMING_DIR/${{ inputs.zip_name }}"
+            [ -f "$F" ] || { echo "::error::ما لقيت الملف $F داخل المستودع. ارفعه لمجلد $INCOMING_DIR أول."; exit 1; }
+            printf '%s\n' "$F" > /tmp/zips.txt
+          else
+            ls "$INCOMING_DIR"/*.zip > /tmp/zips.txt 2>/dev/null || true
+          fi
+          echo "الملفات اللي بتنعالج:"; cat /tmp/zips.txt
+          [ -s /tmp/zips.txt ] || { echo "::notice::ما فيه ملفات zip للمعالجة"; echo "none=1" >> "$GITHUB_OUTPUT"; }
+
+      - name: فك الضغط وضبط البطاقة
+        if: steps.pick.outputs.none != '1'
+        run: |
+          python3 - <<'PY'
+          import os, re, sys, json, shutil, zipfile, pathlib
+
+          assets = pathlib.Path(os.environ["ASSETS_DIR"])
+          games = assets / "games"
+          games.mkdir(parents=True, exist_ok=True)
+          index_path = games / "index.json"
+          index = json.loads(index_path.read_text(encoding="utf-8")) if index_path.exists() else []
+          if not isinstance(index, list):
+              sys.exit("::error::games/index.json لازم يكون مصفوفة JSON")
+
+          def fail(msg):
+              print("::error::" + msg); sys.exit(1)
+          def warn(msg):
+              print("::warning::" + msg)
+
+          def safe_extract(zpath, dest):
+              dest = dest.resolve()
+              with zipfile.ZipFile(zpath) as z:
+                  for m in z.infolist():
+                      n = m.filename.replace("\\", "/")
+                      if n.startswith("__MACOSX/") or n.endswith(".DS_Store") or n.endswith("Thumbs.db"):
+                          continue
+                      target = (dest / n).resolve()
+                      if not str(target).startswith(str(dest) + os.sep) and target != dest:
+                          fail("الـzip فيه مسار خطير (" + m.filename + ")")
+                      if m.is_dir():
+                          target.mkdir(parents=True, exist_ok=True)
+                      else:
+                          target.parent.mkdir(parents=True, exist_ok=True)
+                          with z.open(m) as src, open(target, "wb") as out:
+                              shutil.copyfileobj(src, out)
+
+          def flatten(root):
+              # لو كل المحتوى داخل مجلد واحد، ندخل فيه
+              while True:
+                  items = [p for p in root.iterdir()]
+                  if len(items) == 1 and items[0].is_dir():
+                      root = items[0]
+                  else:
+                      return root
+
+          def title_of(htmlfile, fallback):
+              t = re.search(r"<title>(.*?)</title>", htmlfile.read_text(encoding="utf-8", errors="ignore"), re.I | re.S)
+              return (t.group(1).strip() if t and t.group(1).strip() else fallback)
+
+          processed = []
+          for line in open("/tmp/zips.txt", encoding="utf-8"):
+              zpath = line.strip()
+              if not zpath:
+                  continue
+              name = pathlib.Path(zpath).stem
+              gid = re.sub(r"[^a-z0-9_-]+", "-", name.lower()).strip("-")
+              if not gid:
+                  fail("اسم الملف " + name + " ما ينفع معرّف. استخدم حروف إنجليزية وأرقام وشرطة (مثل space-race.zip)")
+              tmp = pathlib.Path("/tmp/gx") / gid
+              shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir(parents=True)
+              safe_extract(zpath, tmp)
+              root = flatten(tmp)
+              top_files = [p for p in root.iterdir() if p.is_file()]
+              htmls = [p for p in top_files if p.suffix.lower() in (".html", ".htm")]
+              manifest = root / "gigen.json"
+              launcher = games / (gid + ".html")
+              pkg_dir = games / gid
+
+              # حماية: لا تستبدل لعبة موجودة ولا تحذف ملفاتها
+              if launcher.exists() or pkg_dir.exists() or any(isinstance(e, dict) and e.get("id") == gid for e in index):
+                  fail(gid + ": اللعبة موجودة مسبقًا؛ أوقفت الإضافة دون تعديل النسخة الموجودة.")
+
+              all_files = [p for p in root.rglob("*") if p.is_file()]
+              if manifest.exists():
+                  # حزمة بعدة ملفات وفيها ملف التعريف
+                  try:
+                      man = json.loads(manifest.read_text(encoding="utf-8"))
+                  except Exception as e:
+                      fail(gid + ": gigen.json مو JSON صحيح (" + str(e) + ")")
+                  kind = "حزمة"
+              elif len(htmls) == 1 and len(all_files) == 1:
+                  kind = "ملف واحد"; man = None
+              elif htmls:
+                  # فيه ملفات كثيرة بدون gigen.json: نسوي واحد تلقائي
+                  entry = "index.html" if (root / "index.html").exists() else htmls[0].name
+                  man = {"entry": entry, "title": title_of(root / entry, name)}
+                  (root / "gigen.json").write_text(json.dumps(man, ensure_ascii=False, indent=2), encoding="utf-8")
+                  warn(gid + ": ما فيه gigen.json فسويت واحد تلقائي (العنوان من وسم title). الأفضل تضيف gigen.json بنفسك فيه القسم والوصف والصورة.")
+                  kind = "حزمة"
+              else:
+                  fail(gid + ": ما لقيت ملف html ولا gigen.json داخل الـzip")
+
+              if kind == "ملف واحد":
+                  shutil.copy2(htmls[0], launcher)
+                  if 'name="gigen-title"' not in htmls[0].read_text(encoding="utf-8", errors="ignore"):
+                      warn(gid + ": اللعبة ما فيها وسم gigen-title، فالبطاقة بتطلع بعنوان عام.")
+              else:
+                  entry = man.get("entry", "index.html")
+                  if not (root / entry).is_file():
+                      fail(gid + ": ملف الدخول " + entry + " غير موجود داخل الـzip")
+                  cover = man.get("cover")
+                  if cover and not str(cover).startswith("data:") and not (root / cover).is_file():
+                      warn(gid + ": صورة البطاقة " + str(cover) + " غير موجودة داخل الـzip")
+                  if not man.get("title"):
+                      warn(gid + ": gigen.json بدون title")
+                  shutil.copytree(root, pkg_dir)
+                  launcher.write_text('<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="gigen-package" content="' + gid + '/"></head><body></body></html>', encoding="utf-8")
+
+              # تسجيل اللعبة في games/index.json (البطاقة تنبني من اللعبة نفسها)
+              index.append({"id": gid, "url": "games/" + gid + ".html"})
+              n = sum(1 for p in (pkg_dir.rglob("*") if pkg_dir.exists() else []) if p.is_file())
+              print("✔ " + gid + " (" + kind + ")" + ((" — " + str(n) + " ملف") if kind == "حزمة" else ""))
+              processed.append(gid)
+
+          index_path.write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
+          open("/tmp/processed.txt", "w", encoding="utf-8").write(", ".join(processed))
+          PY
+
+      - name: حفظ التغيير في المستودع
+        if: steps.pick.outputs.none != '1'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # احتفظ بملفات ZIP كما هي؛ لا نحذف ملفات الرفع.
+          git add -A "$ASSETS_DIR"
+          git commit -m "إضافة لعبة: $(cat /tmp/processed.txt)" || { echo "لا يوجد تغيير"; exit 0; }
+          git pull --rebase origin "$BRANCH" || true
+          git push origin "HEAD:$BRANCH"
