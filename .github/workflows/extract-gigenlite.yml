@@ -179,6 +179,20 @@ jobs:
                   raise SystemExit("فشل فحص ملف التشغيل أو صورة البطاقة؛ لن يُحذف ZIP.")
               if not check.get("cover"): raise SystemExit("لا توجد صورة بطاقة؛ لن يُحذف ZIP.")
 
+              # تحقق صريح من بطاقة المكتبة التي سيقرأها التطبيق، وليس من ملفات اللعبة فقط.
+              saved_index = json.loads(index_file.read_text(encoding="utf-8"))
+              expected_url = "games/" + slug + ".html"
+              cards = [x for x in saved_index if isinstance(x, dict) and x.get("id") == slug and x.get("url") == expected_url]
+              if len(cards) != 1:
+                  raise SystemExit("فشل التحقق: بطاقة اللعبة غير موجودة بشكل صحيح في games/index.json؛ لن يُحذف ZIP.")
+              wrapper_text = wrapper.read_text(encoding="utf-8")
+              if 'name="gigen-package" content="' + slug + '/"' not in wrapper_text:
+                  raise SystemExit("فشل التحقق من رابط حزمة اللعبة داخل ملف البطاقة؛ لن يُحذف ZIP.")
+              if not check.get("title") or not check.get("entry") or not check.get("cover"):
+                  raise SystemExit("بيانات البطاقة ناقصة (العنوان أو ملف التشغيل أو الغلاف)؛ لن يُحذف ZIP.")
+              print("تم التحقق من بطاقة اللعبة: " + check["title"])
+              print("سجل الفهرس: " + expected_url)
+
               with open(os.environ["GITHUB_OUTPUT"], "a") as out: out.write("game_id=" + slug + "\n")
               print("تم تجهيز اللعبة:", title)
               print("معرّفها:", slug)
