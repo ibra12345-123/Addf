@@ -49,7 +49,7 @@ jobs:
             *.zip|*.ZIP) ;;
             *) echo "::error::الملف المحدد ليس بامتداد ZIP."; exit 1 ;;
           esac
-          printf '%s\\n' "$F" > /tmp/zips.txt
+          printf '%s\n' "$F" > /tmp/zips.txt
           echo "ملف ZIP المحدد من جذر المستودع: $F"
 
       - name: فك الضغط وضبط البطاقة
