@@ -1,66 +1,208 @@
-name: 🧳 فكّها يا بطل
+name: 🎮 جهّز اللعبة وركّب بطاقتها
 
 on:
   workflow_dispatch:
+    inputs:
+      archive_filename:
+        description: "اسم ملف اللعبة المضغوط الموجود في جذر المستودع، مثال: my-game.zip"
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 jobs:
-  extract:
-    name: 🤹‍♂️ عملية إخراج الملفات من الكرتون
+  prepare-game:
+    name: 🤖 ورشة تجهيز اللعبة
     runs-on: ubuntu-latest
     steps:
-      - name: 🕵️‍♂️ جيب المستودع من مخبأه
+      - name: 🧰 افتح درج الملفات
         uses: actions/checkout@v4
 
-      - name: 🪄 افتح الصندوق المضغوط
+      - name: 🧩 فكّ اللعبة وجهّز تعريفها وبطاقتها
+        id: prepare
+        env:
+          ARCHIVE_FILENAME: ${{ inputs.archive_filename }}
         shell: bash
         run: |
           python3 - <<'PY'
-          from pathlib import Path
-          from zipfile import ZipFile
+          import os, re, json, html, stat, shutil, hashlib, tempfile, unicodedata, zipfile
+          from pathlib import Path, PurePosixPath
+          from html.parser import HTMLParser
 
-          archive = Path("GigenLite-full-v18 (1).zip")
-          output = Path("extracted-GigenLite")
-
+          name = os.environ["ARCHIVE_FILENAME"].strip()
+          if not name or Path(name).name != name or name in {".", ".."} or not name.lower().endswith(".zip"):
+              raise SystemExit("اكتب اسم ملف ZIP فقط، بدون مسار.")
+          if name == "GigenLite-full-v18 (1).zip":
+              raise SystemExit("هذا أرشيف مشروع التطبيق الأصلي، لن ألمسه. اكتب اسم أرشيف اللعبة.")
+          archive = Path(name)
           if not archive.is_file():
-              raise SystemExit(f"Required archive not found: {archive}")
+              raise SystemExit(f"الملف غير موجود في جذر المستودع: {name}")
 
-          output.mkdir(parents=True, exist_ok=True)
-          root = output.resolve()
+          games = Path("extracted-GigenLite/GigenLite/app/src/main/assets/games")
+          games.mkdir(parents=True, exist_ok=True)
+          index_file = games / "index.json"
 
-          with ZipFile(archive) as zf:
-              for member in zf.infolist():
-                  target = (output / member.filename).resolve()
-                  if target != root and root not in target.parents:
-                      raise SystemExit(f"Unsafe ZIP entry rejected: {member.filename}")
-                  if member.is_dir():
-                      target.mkdir(parents=True, exist_ok=True)
-                  else:
+          class Page(HTMLParser):
+              def __init__(self):
+                  super().__init__(); self.meta = {}; self.title = []; self.in_title = False
+              def handle_starttag(self, tag, attrs):
+                  a = dict(attrs)
+                  if tag.lower() == "meta":
+                      k, v = (a.get("name") or "").lower().strip(), (a.get("content") or "").strip()
+                      if k and v: self.meta[k] = v
+                  if tag.lower() == "title": self.in_title = True
+              def handle_endtag(self, tag):
+                  if tag.lower() == "title": self.in_title = False
+              def handle_data(self, data):
+                  if self.in_title: self.title.append(data)
+
+          def relpath(v):
+              if not v: return None
+              p = PurePosixPath(str(v).replace("\\", "/"))
+              if p.is_absolute() or any(x in ("..", "") for x in p.parts) or (p.parts and ":" in p.parts[0]): return None
+              return Path(*p.parts)
+
+          def entry_file(root, requested):
+              p = relpath(requested)
+              if p and (root / p).is_file() and p.suffix.lower() in (".html", ".htm"): return p.as_posix()
+              hs = [x for x in root.rglob("*") if x.is_file() and x.suffix.lower() in (".html", ".htm")]
+              for n in ("index.html","index.htm","game.html","main.html","start.html","default.html"):
+                  found = [x for x in hs if x.name.lower() == n]
+                  if found: return min(found, key=lambda x: (len(x.relative_to(root).parts), x.as_posix())).relative_to(root).as_posix()
+              if len(hs) == 1: return hs[0].relative_to(root).as_posix()
+              if not hs: raise SystemExit("ما لقيت ملف HTML لتشغيل اللعبة.")
+              raise SystemExit("فيه عدة ملفات HTML ولا يوجد ملف بداية واضح؛ أضف entry داخل gigen.json.")
+
+          with tempfile.TemporaryDirectory() as td:
+              unpack = Path(td) / "u"; unpack.mkdir()
+              seen, total = set(), 0
+              with zipfile.ZipFile(archive) as z:
+                  for info in z.infolist():
+                      p = PurePosixPath(info.filename.replace("\\", "/"))
+                      if p.is_absolute() or any(x == ".." for x in p.parts) or (p.parts and ":" in p.parts[0]):
+                          raise SystemExit(f"مسار ZIP غير آمن: {info.filename}")
+                      if info.flag_bits & 1: raise SystemExit(f"ملف مشفر: {info.filename}")
+                      if stat.S_ISLNK((info.external_attr >> 16) & 0xffff): raise SystemExit(f"رابط رمزي مرفوض: {info.filename}")
+                      if not p.parts: continue
+                      key = p.as_posix()
+                      if key in seen: raise SystemExit(f"اسم مكرر داخل ZIP: {key}")
+                      seen.add(key)
+                      target = (unpack / Path(*p.parts)).resolve()
+                      if not target.is_relative_to(unpack.resolve()): raise SystemExit("مسار خارج مجلد الفك مرفوض.")
+                      if info.is_dir(): target.mkdir(parents=True, exist_ok=True); continue
+                      if info.file_size > 90 * 1024 * 1024: raise SystemExit(f"ملف يتجاوز 90MB ولا يمكن حفظه بشكل عادي في GitHub: {key}")
+                      total += info.file_size
+                      if total > 2 * 1024 * 1024 * 1024: raise SystemExit("حجم اللعبة بعد الفك يتجاوز 2GB.")
                       target.parent.mkdir(parents=True, exist_ok=True)
-                      with zf.open(member) as source, target.open("wb") as destination:
-                          destination.write(source.read())
+                      with z.open(info) as src, target.open("wb") as dst: shutil.copyfileobj(src, dst)
 
-          print(f"Extracted {archive.name} into {output}")
+              all_files = [p for p in unpack.rglob("*") if p.is_file()]
+              ms = [p for p in all_files if p.name.lower() == "gigen.json"]
+              if len(ms) > 1: raise SystemExit("وجدت أكثر من gigen.json؛ أوقف العمل لتجنب اختيار تعريف خاطئ.")
+              if ms: root = ms[0].parent
+              else:
+                  top = list(unpack.iterdir())
+                  root = top[0] if len(top) == 1 and top[0].is_dir() else unpack
+
+              mp = root / "gigen.json"
+              manifest = {}
+              if mp.exists():
+                  try: manifest = json.loads(mp.read_text(encoding="utf-8-sig"))
+                  except Exception as e: raise SystemExit(f"gigen.json غير صالح: {e}")
+                  if not isinstance(manifest, dict): raise SystemExit("gigen.json يجب أن يكون كائن JSON.")
+
+              entry = entry_file(root, manifest.get("entry"))
+              page = Page()
+              page.feed((root / entry).read_text(encoding="utf-8-sig", errors="replace"))
+              meta = page.meta
+              stem = Path(name).stem
+              ascii_name = unicodedata.normalize("NFKD", stem).encode("ascii", "ignore").decode().lower()
+              base = re.sub(r"[^a-z0-9]+", "-", ascii_name).strip("-")
+              if not base: base = "game-" + hashlib.sha1(stem.encode()).hexdigest()[:8]
+              slug, n = base[:48], 2
+              while (games / slug).exists() or (games / (slug + ".html")).exists():
+                  slug, n = base[:43] + "-" + str(n), n + 1
+
+              cats = {"adventure","racing","cars","action","fighting","shooting","sports","football","puzzle","brain","strategy","simulation","horror","kids","education","arcade","board","other"}
+              genres = {"مغامرة":"adventure","سباق":"racing","سيارات":"cars","أكشن":"action","قتال":"fighting","تصويب":"shooting","رياضة":"sports","كرة قدم":"football","ألغاز":"puzzle","ذكاء":"brain","استراتيجية":"strategy","محاكاة":"simulation","رعب":"horror","أطفال":"kids","تعليمية":"education","أركيد":"arcade","ورق ولوحية":"board","أخرى":"other"}
+              category = str(manifest.get("category") or meta.get("gigen-category") or "").strip().lower()
+              if category not in cats:
+                  g = (meta.get("gl:genre") or meta.get("gigen-genre") or "").strip()
+                  category = genres.get(g, g.lower() if g.lower() in cats else "other")
+              title = str(manifest.get("title") or meta.get("gigen-title") or "".join(page.title).strip() or stem).strip()
+              desc = str(manifest.get("desc") or meta.get("gigen-desc") or meta.get("gl:desc") or "لعبة مضافة إلى جيرين لايت.").strip()
+              players = str(manifest.get("players") or meta.get("gigen-players") or meta.get("gl:players") or "1").strip()
+              if not re.fullmatch(r"\d+(?:-\d+)?", players): players = "1"
+              color = str(manifest.get("color") or meta.get("gigen-color") or meta.get("gl:color") or "#e8503a").strip()
+              if not re.fullmatch(r"#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?", color): color = "#e8503a"
+
+              cover = manifest.get("cover")
+              if not (isinstance(cover, str) and cover.startswith("data:image/")):
+                  cp = relpath(cover)
+                  if not cp or not (root / cp).is_file(): cp = None
+                  if not cp:
+                      mc = meta.get("gigen-cover", "")
+                      if mc.startswith("data:image/"): cover = mc
+                      else:
+                          exts = {".png",".jpg",".jpeg",".webp",".gif",".svg"}
+                          imgs = [p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in exts]
+                          priority = ("cover","thumbnail","thumb","poster","icon","logo")
+                          imgs.sort(key=lambda p: (next((i for i,x in enumerate(priority) if x in p.stem.lower()), 9), len(p.relative_to(root).parts), p.as_posix()))
+                          if imgs: cp = imgs[0].relative_to(root)
+                          else:
+                              svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450"><rect width="800" height="450" fill="{color}"/><text x="400" y="220" text-anchor="middle" font-family="sans-serif" font-size="38" fill="white">{html.escape(title[:40])}</text><text x="400" y="285" text-anchor="middle" font-family="sans-serif" font-size="22" fill="white">GigenLite</text></svg>'
+                              (root / "cover-auto.svg").write_text(svg, encoding="utf-8"); cp = Path("cover-auto.svg")
+                  if cp: cover = cp.as_posix()
+
+              manifest.update({"entry":entry,"title":title,"desc":desc,"category":category,"players":players,"color":color,"cover":cover})
+              if "split" not in manifest and meta.get("gigen-split") == "1": manifest["split"] = True
+
+              dest = games / slug
+              shutil.copytree(root, dest)
+              (dest / "gigen.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+              wrapper = games / (slug + ".html")
+              wrapper.write_text('<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="gigen-package" content="' + slug + '/"></head><body></body></html>\n', encoding="utf-8")
+
+              if index_file.exists():
+                  try: index = json.loads(index_file.read_text(encoding="utf-8-sig"))
+                  except Exception as e: raise SystemExit(f"games/index.json غير صالح، لم أستبدله: {e}")
+              else: index = []
+              if not isinstance(index, list): raise SystemExit("games/index.json يجب أن يكون مصفوفة JSON.")
+              if any(isinstance(x, dict) and x.get("id") == slug for x in index): raise SystemExit("معرّف اللعبة موجود مسبقًا.")
+              index.append({"id":slug,"url":"games/" + slug + ".html"})
+              index_file.write_text(json.dumps(index, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+              check = json.loads((dest / "gigen.json").read_text(encoding="utf-8"))
+              ep, cp = relpath(check.get("entry")), relpath(check.get("cover")) if not str(check.get("cover","")).startswith("data:image/") else None
+              if not ep or not (dest / ep).is_file() or (cp and not (dest / cp).is_file()):
+                  raise SystemExit("فشل فحص ملف التشغيل أو صورة البطاقة؛ لن يُحذف ZIP.")
+              if not check.get("cover"): raise SystemExit("لا توجد صورة بطاقة؛ لن يُحذف ZIP.")
+
+              with open(os.environ["GITHUB_OUTPUT"], "a") as out: out.write("game_id=" + slug + "\n")
+              print("تم تجهيز اللعبة:", title)
+              print("معرّفها:", slug)
+              print("المجلد: games/" + slug + "/")
+              print("البطاقة والفهرس جاهزان.")
           PY
 
-      - name: 📦 رجّع العفش للمستودع وثبّته
+      - name: 📌 احفظ اللعبة واحذف أرشيفها المحدد فقط
+        env:
+          ARCHIVE_FILENAME: ${{ inputs.archive_filename }}
+          GAME_ID: ${{ steps.prepare.outputs.game_id }}
         shell: bash
         run: |
+          set -euo pipefail
+          GAMES_DIR="extracted-GigenLite/GigenLite/app/src/main/assets/games"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add --all -- extracted-GigenLite/
-          if git diff --cached --quiet; then
-            echo "No extracted-file changes to save."
-          else
-            git commit -m "Save extracted GigenLite files"
-            git push
-          fi
+          git add -- "$GAMES_DIR/$GAME_ID" "$GAMES_DIR/$GAME_ID.html" "$GAMES_DIR/index.json"
+          # الحذف يطال ZIP الذي أدخلت اسمه فقط، وبعد نجاح تجهيز اللعبة والتحقق منها.
+          git rm -- "$ARCHIVE_FILENAME"
+          git commit -m "Add game $GAME_ID to GigenLite library"
+          git push origin "HEAD:$GITHUB_REF_NAME"
 
-      - name: 🎁 حط نسخة احتياطية للتحميل
-        uses: actions/upload-artifact@v4
-        with:
-          name: extracted-GigenLite
-          path: extracted-GigenLite/
-          if-no-files-found: error
+      - name: 🎉 خلصنا يا مدير الألعاب
+        run: |
+          echo "تم حفظ اللعبة وملفاتها وبطاقتها داخل المستودع."
+          echo "المسار: extracted-GigenLite/GigenLite/app/src/main/assets/games/"
