@@ -1423,40 +1423,8 @@ var lastBundle={id:null,html:null};
 function pkgExt(p){ var m=/\.([a-z0-9]+)(?:[?#].*)?$/i.exec(p); return m?m[1].toLowerCase():''; }
 function pkgUrl(base,rel){ try{ return new URL(rel,new URL(base,location.href)).href; }catch(e){ return rel; } }
 function pkgNorm(p){ var out=[]; String(p).split('#')[0].split('?')[0].replace(/\\/g,'/').split('/').forEach(function(s){ if(!s||s==='.')return; if(s==='..')out.pop(); else out.push(s); }); return out.join('/'); }
-function pkgAssetPath(url){
-  try{
-    var u=new URL(url,location.href), p='';
-    if(u.protocol==='file:'&&u.pathname.indexOf('/android_asset/')===0) p=u.pathname.slice('/android_asset/'.length);
-    else if(u.hostname==='appassets.androidplatform.net'&&u.pathname.indexOf('/assets/')===0) p=u.pathname.slice('/assets/'.length);
-    else return null;
-    p=decodeURIComponent(p);
-    if(!p||p.charAt(0)==='/'||p.split('/').some(function(x){return x==='..';}))return null;
-    return p;
-  }catch(e){return null;}
-}
-function pkgLocalBase64(url){
-  var p=pkgAssetPath(url);
-  if(p===null||!HW||!HW.readAssetBase64)return null;
-  var b=HW.readAssetBase64(p);
-  if(!b)throw new Error('تعذر قراءة ملف من أصول التطبيق: '+p);
-  return b;
-}
-function pkgText(url){
-  try{
-    var b=pkgLocalBase64(url);
-    if(b!==null){
-      var raw=atob(b), bytes=new Uint8Array(raw.length);
-      for(var i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
-      return Promise.resolve(new TextDecoder('utf-8').decode(bytes));
-    }
-  }catch(e){return Promise.reject(e);}
-  return fetch(url).then(function(r){ if(!r.ok)throw new Error(url+' '+r.status); return r.text(); });
-}
+function pkgText(url){ return fetch(url).then(function(r){ if(!r.ok)throw new Error(url+' '+r.status); return r.text(); }); }
 function pkgDataUrl(url,path){
-  try{
-    var local=pkgLocalBase64(url);
-    if(local!==null)return Promise.resolve('data:'+(PKG_MIME[pkgExt(path)]||'application/octet-stream')+';base64,'+local);
-  }catch(e){return Promise.reject(e);}
   return fetch(url).then(function(r){ if(!r.ok)throw new Error(path+' '+r.status); return r.blob(); }).then(function(b){
     return new Promise(function(res,rej){ var fr=new FileReader(); fr.onload=function(){ var d=String(fr.result), mt=PKG_MIME[pkgExt(path)]; if(mt)d=d.replace(/^data:[^;,]*/,'data:'+mt); res(d); }; fr.onerror=function(){rej(fr.error);}; fr.readAsDataURL(b); });
   });
@@ -2143,14 +2111,6 @@ window.GL = window.__GL = {
   connectTv:function(){},  // بقيت للتوافق مع التطبيق القديم (ربط الفيديو انشال)
   name:function(i){return nameOf(i||0);}, names:function(){return connectedSlots().map(nameOf);}, fileFetch:function(url){
     var root=current&&current.pkgRoot; if(!root||String(url).indexOf(root)!==0)return Promise.reject(new Error('outside package'));
-    try{
-      var b64=pkgLocalBase64(url);
-      if(b64!==null){
-        var raw=atob(b64), bytes=new Uint8Array(raw.length);
-        for(var i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
-        return Promise.resolve({buf:bytes.buffer,type:PKG_MIME[pkgExt(url)]||'application/octet-stream'});
-      }
-    }catch(e){return Promise.reject(e);}
     return fetch(url).then(function(r){ if(!r.ok)throw new Error(String(r.status)); return r.arrayBuffer().then(function(b){ return {buf:b,type:r.headers.get('content-type')||PKG_MIME[pkgExt(url)]||'application/octet-stream'}; }); });
   },
   split:splitInfo, setSplit:function(m){ if(SPLIT_MODES.indexOf(m)>=0){ splitMode=m; if(mode==='play')splitRefresh(); } },
