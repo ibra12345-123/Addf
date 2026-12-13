@@ -106,13 +106,12 @@ jobs:
           def html_meta(path, names):
               text = read_text(path)
               for name in names:
-                  m = re.search(r'<meta[^>]+(?:name|property)=["\\']' + re.escape(name) + r'["\\'][^>]+content=["\\']([^"\\']*)', text, re.I)
+                  m = re.search(r"""<meta[^>]+(?:name|property)=["']""" + re.escape(name) + r"""["'][^>]+content=["']([^"']*)""", text, re.I)
                   if not m:
-                      m = re.search(r'<meta[^>]+content=["\\']([^"\\']*)["\\'][^>]+(?:name|property)=["\\']' + re.escape(name) + r'["\\']', text, re.I)
+                      m = re.search(r"""<meta[^>]+content=["']([^"']*)["'][^>]+(?:name|property)=["']""" + re.escape(name) + r"""["']""", text, re.I)
                   if m and m.group(1).strip():
                       return html.unescape(m.group(1).strip())
               return ""
-
           def norm_category(value):
               v = str(value or "").strip().lower()
               allowed = {
