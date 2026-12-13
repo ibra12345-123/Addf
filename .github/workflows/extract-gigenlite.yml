@@ -1,34 +1,35 @@
-name: Extract GigenLite ZIP
+name: 🧳 فكّها يا بطل
 
 on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   extract:
+    name: 🤹‍♂️ عملية إخراج الملفات من الكرتون
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: 🕵️‍♂️ جيب المستودع من مخبأه
         uses: actions/checkout@v4
 
-      - name: Extract the specified ZIP only
+      - name: 🪄 افتح الصندوق المضغوط
         shell: bash
         run: |
           python3 - <<'PY'
           from pathlib import Path
           from zipfile import ZipFile
-          
+
           archive = Path("GigenLite-full-v18 (1).zip")
           output = Path("extracted-GigenLite")
-          
+
           if not archive.is_file():
               raise SystemExit(f"Required archive not found: {archive}")
-          
+
           output.mkdir(parents=True, exist_ok=True)
           root = output.resolve()
-          
+
           with ZipFile(archive) as zf:
               for member in zf.infolist():
                   target = (output / member.filename).resolve()
@@ -40,11 +41,24 @@ jobs:
                       target.parent.mkdir(parents=True, exist_ok=True)
                       with zf.open(member) as source, target.open("wb") as destination:
                           destination.write(source.read())
-          
+
           print(f"Extracted {archive.name} into {output}")
           PY
 
-      - name: Upload extracted files
+      - name: 📦 رجّع العفش للمستودع وثبّته
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add --all -- extracted-GigenLite/
+          if git diff --cached --quiet; then
+            echo "No extracted-file changes to save."
+          else
+            git commit -m "Save extracted GigenLite files"
+            git push
+          fi
+
+      - name: 🎁 حط نسخة احتياطية للتحميل
         uses: actions/upload-artifact@v4
         with:
           name: extracted-GigenLite
