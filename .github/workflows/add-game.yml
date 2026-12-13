@@ -21,9 +21,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  BRANCH: main                                    # ← عبّي: اسم الفرع الرئيسي
-  INCOMING_DIR: incoming                          # ← عبّي: مجلد رفع ملفات الـzip داخل المستودع
-  ASSETS_DIR: GigenLite/app/src/main/assets       # ← عبّي: مسار مجلد assets داخل المستودع
+  BRANCH: main                                    # اسم الفرع الرئيسي
+  ASSETS_DIR: GigenLite/app/src/main/assets       # مسار مجلد assets داخل المستودع
 
 jobs:
   add-game:
@@ -33,18 +32,25 @@ jobs:
         with:
           ref: ${{ env.BRANCH }}
 
-      - name: تحديد ملفات الـzip
+      - name: تحديد ملف ZIP من جذر المستودع
         id: pick
+        env:
+          ZIP_NAME: ${{ inputs.zip_name }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            F="$INCOMING_DIR/${{ inputs.zip_name }}"
-            [ -f "$F" ] || { echo "::error::ما لقيت الملف $F داخل المستودع. ارفعه لمجلد $INCOMING_DIR أول."; exit 1; }
-            printf '%s\n' "$F" > /tmp/zips.txt
-          else
-            ls "$INCOMING_DIR"/*.zip > /tmp/zips.txt 2>/dev/null || true
-          fi
-          echo "الملفات اللي بتنعالج:"; cat /tmp/zips.txt
-          [ -s /tmp/zips.txt ] || { echo "::notice::ما فيه ملفات zip للمعالجة"; echo "none=1" >> "$GITHUB_OUTPUT"; }
+          case "$ZIP_NAME" in
+            ""|*/*|*\\*)
+              echo "::error::اكتب اسم ملف ZIP فقط دون أي مجلد أو مسار."
+              exit 1
+              ;;
+          esac
+          F="$ZIP_NAME"
+          [ -f "$F" ] || { echo "::error::ما لقيت الملف $F في جذر المستودع. ارفع ملف ZIP بجانب المجلدات الرئيسية."; exit 1; }
+          case "$F" in
+            *.zip|*.ZIP) ;;
+            *) echo "::error::الملف المحدد ليس بامتداد ZIP."; exit 1 ;;
+          esac
+          printf '%s\\n' "$F" > /tmp/zips.txt
+          echo "ملف ZIP المحدد من جذر المستودع: $F"
 
       - name: فك الضغط وضبط البطاقة
         if: steps.pick.outputs.none != '1'
