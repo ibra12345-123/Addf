@@ -74,7 +74,7 @@ jobs:
               base = dest.resolve()
               with zipfile.ZipFile(zpath) as z:
                   for item in z.infolist():
-                      name = item.filename.replace("\\\\", "/")
+                      name = item.filename.replace("\\", "/")
                       if name.startswith("__MACOSX/") or name.endswith((".DS_Store", "Thumbs.db")):
                           continue
                       target = (base / name).resolve()
