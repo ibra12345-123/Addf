@@ -81,6 +81,23 @@ public class GigenWebBridge {
         }
     }
 
+    /** يقرأ ملفاً من Android assets ويعيده Base64 لدعم ملفات الألعاب المحلية داخل WebView. */
+    @JavascriptInterface
+    public String readAssetBase64(String path) {
+        if (path == null || path.isEmpty() || path.startsWith("/") || path.indexOf('\\') >= 0
+                || path.contains("?") || path.contains("#")) return "";
+        for (String part : path.split("/")) if ("..".equals(part) || ".".equals(part)) return "";
+        try (InputStream in = ctx.getAssets().open(path);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            for (int n; (n = in.read(buffer)) != -1; ) out.write(buffer, 0, n);
+            return android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
+        } catch (IOException e) {
+            android.util.Log.e("GigenWebBridge", "Unable to read asset: " + path, e);
+            return "";
+        }
+    }
+
     /** يسجّل مجلد لعبة متعددة الملفات (داخل assets) عشان متصفحات الشبكة تحمّل ملفاتها وقت الحاجة */
     @JavascriptInterface
     public void registerPackage(String id, String assetDir) {
