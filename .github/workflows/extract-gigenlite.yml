@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       archive_filename:
-        description: "اسم ملف اللعبة المضغوط الموجود في جذر المستودع، مثال: my-game.zip"
+        description: "milezero.zip"
         required: true
         type: string
 
