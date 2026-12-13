@@ -67,6 +67,20 @@ public class GigenWebBridge {
         });
     }
 
+    /** يقرأ فهرس الألعاب مباشرة من Android assets؛ لا يعتمد على fetch عبر file://. */
+    @JavascriptInterface
+    public String getGames() {
+        try (InputStream in = ctx.getAssets().open("games/index.json")) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            for (int n; (n = in.read(buffer)) != -1; ) out.write(buffer, 0, n);
+            return out.toString("UTF-8");
+        } catch (IOException e) {
+            android.util.Log.e("GigenWebBridge", "Unable to read games/index.json from assets", e);
+            return "[]";
+        }
+    }
+
     /** يسجّل مجلد لعبة متعددة الملفات (داخل assets) عشان متصفحات الشبكة تحمّل ملفاتها وقت الحاجة */
     @JavascriptInterface
     public void registerPackage(String id, String assetDir) {
