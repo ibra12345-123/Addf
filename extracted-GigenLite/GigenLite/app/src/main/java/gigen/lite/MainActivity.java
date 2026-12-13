@@ -29,7 +29,7 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
         applyImmersive();
 
         displayManager = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
-        mainWebView = createWebView();
+        mainWebView = createWebView(this);
         mainBridge = new GigenWebBridge(this, "shell.html");
         mainWebView.addJavascriptInterface(mainBridge, "GigenWeb");
         setContentView(mainWebView);
@@ -39,8 +39,8 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
         attachPresentationIfAvailable();
     }
 
-    private WebView createWebView() {
-        WebView web = new WebView(this);
+    private WebView createWebView(Context context) {
+        WebView web = new WebView(context);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -138,7 +138,7 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
         protected void onCreate(Bundle state) {
             super.onCreate(state);
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            tvWebView = createWebView();
+            tvWebView = createWebView(TvPresentation.this);
             tvBridge = new GigenWebBridge(MainActivity.this, "shell.html");
             tvWebView.addJavascriptInterface(tvBridge, "GigenWeb");
             setContentView(tvWebView);
@@ -151,7 +151,6 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
 
         @Override
         protected void onStop() {
-            if (tvBridge != null) tvBridge.stop();
             if (tvWebView != null) {
                 tvWebView.loadUrl("about:blank");
                 tvWebView.removeAllViews();
