@@ -1314,6 +1314,32 @@ function inject(html){
   return SHIM+html;
 }
 var gains=[];
+var launchStage='GAME_FILE';
+function launchErrorInfo(err,stage){
+  var message=String(err&&err.message||err||'خطأ غير معروف');
+  var status=err&&err.status;
+  var found=message.match(/(?:HTTP\\s*|\\s)([45]\\d{2})(?:\\s|$)/i);
+  if(!status&&found)status=Number(found[1]);
+  var kind=status?'HTTP-'+status:(err&&err.name==='SyntaxError'?'SYNTAX':(err&&err.name==='TypeError'?'NETWORK':'UNEXPECTED'));
+  var code=(err&&err.code&&/^GL-/.test(err.code))?err.code:('GL-'+String(stage||'UNKNOWN').replace(/[^A-Z0-9]+/g,'-')+'-'+kind);
+  return {code:code,stage:stage||'UNKNOWN',message:message,stack:String(err&&err.stack||'').slice(0,4000)};
+}
+function showLaunchError(g,err,stage){
+  var d=launchErrorInfo(err,stage), detail='اللعبة: '+(g&&g.title||'غير معروفة')+'\\nالكود: '+d.code+'\\nالمرحلة: '+d.stage+'\\nالسبب: '+d.message+(d.stack?'\\n\\n'+d.stack:'');
+  var b=$('box'); b.className='box'; b.innerHTML='';
+  var h=document.createElement('h2');h.textContent='تعذّر تشغيل اللعبة';b.appendChild(h);
+  var p=document.createElement('p');p.textContent='كود الخطأ: '+d.code+' | المرحلة: '+d.stage;b.appendChild(p);
+  var pre=document.createElement('pre');pre.textContent=d.message+(d.stack?'\\n'+d.stack:'');pre.style.cssText='white-space:pre-wrap;overflow:auto;max-height:30vh;text-align:left;direction:ltr;font-size:13px;line-height:1.5;color:#f2d7d7;background:#080711;padding:12px;border-radius:10px;margin-top:14px;';b.appendChild(pre);
+  var actions=document.createElement('div');actions.style.cssText='display:flex;gap:12px;justify-content:center;margin-top:18px;';b.appendChild(actions);
+  var copy=document.createElement('button');copy.className='mi';copy.textContent='نسخ تفاصيل الخطأ';copy.onclick=function(){
+    var done=false;
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(detail).then(function(){toast('تم نسخ تفاصيل الخطأ');}).catch(function(){fallbackCopy();});done=true;}
+    if(!done)fallbackCopy();
+    function fallbackCopy(){var t=document.createElement('textarea');t.value=detail;document.body.appendChild(t);t.select();try{document.execCommand('copy');toast('تم نسخ تفاصيل الخطأ');}catch(e){toast('تعذر النسخ؛ حدد النص يدوياً');}t.remove();}
+  };actions.appendChild(copy);
+  var backBtn=document.createElement('button');backBtn.className='mi';backBtn.textContent='العودة للمكتبة';backBtn.onclick=function(){closeModal();if(mode==='play')exitGame();};actions.appendChild(backBtn);
+  modalKind='launch-error';$('modal').classList.add('show');
+}
 function launch(g){
   if(mode==='play')return;
   if(!myName){ toast('سجّل اسمك أول'); ensureName(); return; }
@@ -1322,13 +1348,31 @@ function launch(g){
   playT0=Date.now(); lastG={id:g.id,title:g.title}; try{localStorage.setItem('gl-last',JSON.stringify(lastG));}catch(e){}
   mode='play'; document.body.classList.add('playing'); $('loading').style.display='flex'; $('loading').textContent='جاري تحميل '+g.title+'…';
   current=g; gains=[];
+  launchStage='GAME_FILE';
   getGameHtml(g).then(function(html){
     if(mode!=='play')return;
     splitSup=/name=["']gigen-split["']/i.test(html);
     if(!LAN){ metaCache[g.id]=readMeta(html); applyMeta(g); if(isLocked(g)){ exitGame(); refreshView(); askUnlock(g); return; } }
-    gf().onload=function(){ $('loading').style.display='none'; onGameLoaded(); };
+    gf().onload=function(){
+      $('loading').style.display='none';
+      try{
+        var child=gf().contentWindow;
+        child.addEventListener('error',function(ev){
+          if(mode==='play'&&current)showLaunchError(current,new Error(ev.message||'JavaScript runtime error'),'GAME_RUNTIME');
+        });
+        child.addEventListener('unhandledrejection',function(ev){
+          if(mode==='play'&&current)showLaunchError(current,ev.reason||new Error('Unhandled promise rejection'),'GAME_PROMISE');
+        });
+      }catch(ignore){}
+      onGameLoaded();
+    };
+    gf().onerror=function(ev){showLaunchError(g,new Error('تعذر تحميل إطار اللعبة: '+String(ev&&ev.message||'iframe error')),'IFRAME_LOAD');};
     gf().srcdoc=inject(html);
-  }).catch(function(e){toast('تعذّر فتح اللعبة');exitGame();});
+  }).catch(function(e){
+    var failedStage=launchStage;
+    exitGame();
+    showLaunchError(g,e,failedStage);
+  });
 }
 var current=null;
 function exitGame(){
@@ -1423,7 +1467,7 @@ var lastBundle={id:null,html:null};
 function pkgExt(p){ var m=/\.([a-z0-9]+)(?:[?#].*)?$/i.exec(p); return m?m[1].toLowerCase():''; }
 function pkgUrl(base,rel){ try{ return new URL(rel,new URL(base,location.href)).href; }catch(e){ return rel; } }
 function pkgNorm(p){ var out=[]; String(p).split('#')[0].split('?')[0].replace(/\\/g,'/').split('/').forEach(function(s){ if(!s||s==='.')return; if(s==='..')out.pop(); else out.push(s); }); return out.join('/'); }
-function pkgText(url){ return fetch(url).then(function(r){ if(!r.ok)throw new Error(url+' '+r.status); return r.text(); }); }
+function pkgText(url){ return fetch(url).then(function(r){ if(!r.ok){var e=new Error('HTTP '+r.status+' أثناء تحميل '+url);e.status=r.status;e.code='GL-RESOURCE-HTTP-'+r.status;throw e;} return r.text(); }); }
 function pkgDataUrl(url,path){
   return fetch(url).then(function(r){ if(!r.ok)throw new Error(path+' '+r.status); return r.blob(); }).then(function(b){
     return new Promise(function(res,rej){ var fr=new FileReader(); fr.onload=function(){ var d=String(fr.result), mt=PKG_MIME[pkgExt(path)]; if(mt)d=d.replace(/^data:[^;,]*/,'data:'+mt); res(d); }; fr.onerror=function(){rej(fr.error);}; fr.readAsDataURL(b); });
@@ -1644,11 +1688,22 @@ function pkgHostHtml(g){
   if(dir!=null&&HW&&HW.registerPackage){ try{ HW.registerPackage(String(g.id),dir); return lazyHtml(g,true); }catch(e){} }
   return bundleGame(g);
 }
-function getGameHtml(g){
-  if(g.pkg){
-    return lazyHtml(g,false).then(function(h){ return h; });
+function readGameHtml(g){
+  if(g.imported){
+    if(!AN||!AN.getImportedGame) return Promise.reject(new Error('واجهة استيراد الألعاب غير متصلة (Android.getImportedGame غير موجود).'));
+    var html=AN.getImportedGame(String(g.id));
+    if(!html) return Promise.reject(new Error('لم يتم العثور على ملف اللعبة المستوردة داخل مساحة التطبيق: '+g.id));
+    return Promise.resolve(html);
   }
-  return fetch(g.url).then(function(r){if(!r.ok)throw new Error(r.status);return r.text();});
+  return fetch(g.url).then(function(r){
+    if(!r.ok){var e=new Error('HTTP '+r.status+' أثناء قراءة '+g.url);e.status=r.status;e.code='GL-GAME-HTTP-'+r.status;throw e;}
+    return r.text();
+  });
+}
+function getGameHtml(g){
+  if(g.imported) return readGameHtml(g);
+  if(g.pkg) return lazyHtml(g,false).then(function(h){ return h; });
+  return readGameHtml(g);
 }
 
 function loadGames(){
@@ -1664,7 +1719,7 @@ function loadGames(){
     }
     games.forEach(applyMeta); refreshView();
     Promise.all(games.map(function(g){
-      return fetch(g.url).then(function(r){if(!r.ok)throw 0;return r.text();}).then(function(h){
+      return readGameHtml(g).then(function(h){
         var pk=pkgRef(g,h);
         if(!pk){ metaCache[g.id]=readMeta(h); g.html=h; g.pkg=false; return; }
         g.pkg=true; g.pkgPath=pk; g.html=null;
@@ -1678,6 +1733,16 @@ function loadGames(){
   else if(AN&&AN.getGames){ try{done(JSON.parse(AN.getGames()));}catch(e){done([]);} }
   else fetch('games/index.json').then(function(r){return r.json();}).then(done).catch(function(){done([]);});
 }
+
+window.__glImportResult=function(result){
+  if(!result)return;
+  if(result.ok){
+    toast(result.message||'تمت إضافة اللعبة');
+    loadGames();
+  }else if(result.message&&result.message!=='لم يتم اختيار ملف.'){
+    toast('فشلت إضافة اللعبة: '+result.message);
+  }
+};
 
 /* ---------- استضافة محلية (التطبيق): المتصفح يشغّل ويعالج، والجوال يرسل ضغطات فقط. بدون فيديو ---------- */
 var hostTimer=null, hostShown=false, srv=null, srvKey='';
