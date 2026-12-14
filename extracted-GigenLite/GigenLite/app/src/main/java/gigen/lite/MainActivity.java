@@ -43,7 +43,7 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
         displayManager = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
         mainWebView = createWebView(this);
         mainBridge = new GigenWebBridge(this, "shell.html", new GigenWebBridge.ImportHandler() {
-            @Override public void importGame() { openGamePicker(); }
+            @Override public void importGame() { runOnUiThread(() -> openGamePicker()); }
         });
         mainWebView.addJavascriptInterface(mainBridge, "GigenWeb");
         mainWebView.addJavascriptInterface(mainBridge, "Android");
