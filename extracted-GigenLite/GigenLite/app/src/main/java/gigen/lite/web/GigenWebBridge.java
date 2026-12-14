@@ -8,6 +8,8 @@ import android.os.Build;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.view.View;
+import org.json.JSONArray;
+import java.io.File;
 import android.webkit.JavascriptInterface;
 import java.io.*;
 import java.util.List;
@@ -24,6 +26,8 @@ import java.util.List;
  *     <uses-permission android:name="android.permission.INTERNET" />
  */
 public class GigenWebBridge {
+    public interface ImportHandler { void importGame(); }
+    private final ImportHandler importHandler;
     private final Context ctx;
     /** ألعاب الحزم: معرّف اللعبة ← مجلدها داخل assets */
     private static final java.util.concurrent.ConcurrentHashMap<String, String> PKG = new java.util.concurrent.ConcurrentHashMap<>();
@@ -33,8 +37,35 @@ public class GigenWebBridge {
     private static final Object LOCK = new Object();
 
     public GigenWebBridge(Context context, String shellAssetPath) {
+        this(context, shellAssetPath, null);
+    }
+
+    public GigenWebBridge(Context context, String shellAssetPath, ImportHandler handler) {
         ctx = context.getApplicationContext();
         asset = shellAssetPath;
+        importHandler = handler;
+    }
+
+    @JavascriptInterface
+    public void importGame() {
+        if (importHandler != null) importHandler.importGame();
+    }
+
+    /** يقرأ لعبة HTML التي اختارها المستخدم وحُفظت داخل مساحة التطبيق الخاصة. */
+    @JavascriptInterface
+    public String getImportedGame(String id) {
+        if (id == null || !id.matches("[a-z0-9_-]{1,100}")) return "";
+        File file = new File(new File(ctx.getFilesDir(), "imported-games"), id + ".html");
+        if (!file.isFile()) return "";
+        try (InputStream in = new FileInputStream(file)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            for (int n; (n = in.read(buffer)) != -1;) out.write(buffer, 0, n);
+            return out.toString("UTF-8");
+        } catch (IOException e) {
+            android.util.Log.e("GigenWebBridge", "Unable to read imported game " + id, e);
+            return "";
+        }
     }
 
     private static volatile String urlsCache; private static volatile long urlsAt; private static volatile int urlsPort;
@@ -70,13 +101,27 @@ public class GigenWebBridge {
     /** يقرأ فهرس الألعاب مباشرة من Android assets؛ لا يعتمد على fetch عبر file://. */
     @JavascriptInterface
     public String getGames() {
-        try (InputStream in = ctx.getAssets().open("games/index.json")) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            for (int n; (n = in.read(buffer)) != -1; ) out.write(buffer, 0, n);
-            return out.toString("UTF-8");
-        } catch (IOException e) {
-            android.util.Log.e("GigenWebBridge", "Unable to read games/index.json from assets", e);
+        try {
+            JSONArray games;
+            try (InputStream in = ctx.getAssets().open("games/index.json")) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                for (int n; (n = in.read(buffer)) != -1; ) out.write(buffer, 0, n);
+                games = new JSONArray(out.toString("UTF-8"));
+            }
+            File importedIndex = new File(new File(ctx.getFilesDir(), "imported-games"), "index.json");
+            if (importedIndex.isFile()) {
+                try (InputStream in = new FileInputStream(importedIndex)) {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[4096];
+                    for (int n; (n = in.read(buffer)) != -1;) out.write(buffer, 0, n);
+                    JSONArray imported = new JSONArray(out.toString("UTF-8"));
+                    for (int i = 0; i < imported.length(); i++) games.put(imported.getJSONObject(i));
+                }
+            }
+            return games.toString();
+        } catch (Exception e) {
+            android.util.Log.e("GigenWebBridge", "Unable to read game library", e);
             return "[]";
         }
     }
