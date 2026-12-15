@@ -240,7 +240,7 @@ jobs:
           }
           EOF
 
-          grep -q 'extends Presentation' app/src/main/java/gigen/lite/MainActivity.java
+          grep -q 'new Presentation(this, target)' app/src/main/java/gigen/lite/MainActivity.java
           grep -q 'DISPLAY_CATEGORY_PRESENTATION' app/src/main/java/gigen/lite/MainActivity.java
           grep -q 'shell.html?hdmi=1' app/src/main/java/gigen/lite/MainActivity.java
 
