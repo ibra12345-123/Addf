@@ -110,6 +110,29 @@ jobs:
           python3 - <<'PY'
           import json, os, re, sys
           from pathlib import Path
+          from html.parser import HTMLParser
+
+          class GameMeta(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.meta = {}
+                  self.in_title = False
+                  self.title = []
+              def handle_starttag(self, tag, attrs):
+                  attrs = dict(attrs)
+                  if tag.lower() == "title":
+                      self.in_title = True
+                  if tag.lower() == "meta":
+                      key = (attrs.get("name") or attrs.get("property") or "").strip().lower()
+                      value = (attrs.get("content") or "").strip()
+                      if key and value:
+                          self.meta[key] = value
+              def handle_endtag(self, tag):
+                  if tag.lower() == "title":
+                      self.in_title = False
+              def handle_data(self, data):
+                  if self.in_title:
+                      self.title.append(data.strip())
 
           assets = Path("GigenLite-full-v21/GigenLite/app/src/main/assets")
           games_dir = assets / "games"
@@ -131,6 +154,17 @@ jobs:
           if not game_path.is_file():
               sys.exit(f"::error::ملف اللعبة غير موجود في المسار النهائي: {game_path}")
 
+          parser = GameMeta()
+          try:
+              parser.feed(game_path.read_text(encoding="utf-8", errors="replace"))
+          except Exception as e:
+              sys.exit(f"::error::تعذر قراءة بيانات اللعبة: {e}")
+          meta = parser.meta
+          title = meta.get("gigen-title") or meta.get("og:title") or " ".join(parser.title).strip() or Path(filename).stem
+          desc = meta.get("gigen-desc") or meta.get("gl:desc") or meta.get("description") or ""
+          genre = meta.get("gigen-genre") or meta.get("gl:genre") or ""
+          players = meta.get("gigen-players") or meta.get("gl:players") or ""
+
           stem = Path(filename).stem
           slug = re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-")
           if not slug:
@@ -148,7 +182,8 @@ jobs:
           else:
               entries = []
 
-          entry = {"id": slug, "url": "games/" + filename, "category": category}
+          entry = {"id": slug, "url": "games/" + filename, "category": category,
+                   "title": title, "desc": desc, "genre": genre, "players": players}
           found = False
           for old in entries:
               if isinstance(old, dict) and (old.get("id") == slug or old.get("url") == entry["url"]):
@@ -159,7 +194,8 @@ jobs:
               entries.append(entry)
 
           index_path.write_text(json.dumps(entries, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-          print(f"✔ بطاقة اللعبة جاهزة: {filename} — {category_ar}")
+          print(f"✔ بطاقة اللعبة جاهزة: {title} — {category_ar}")
+          print(f"✔ الوصف: {'موجود' if desc else 'غير موجود في ملف اللعبة'} | النوع: {genre or 'غير محدد'} | اللاعبون: {players or 'غير محدد'}")
           PY
 
       - name: حفظ البطاقة والملف في المستودع
