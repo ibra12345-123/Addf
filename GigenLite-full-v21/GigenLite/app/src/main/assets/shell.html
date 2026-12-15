@@ -1699,6 +1699,12 @@ function launch(g){
   if(!myName){ toast('سجّل اسمك أول'); ensureName(); return; }
   if(acctSlot!=null||acctQ.length){ toast('لازم كل يد تسجل حسابها قبل اللعب'); return; }
   if(uiAC){ try{uiAC.close();}catch(e){} uiAC=null; }
+  // When the phone UI is used while HDMI is active, launch the same game in the live external WebView.
+  if(!HDMI && HW && srv && srv.running && srv.hdmi>0){
+    try { HW.send(JSON.stringify({t:'launch',id:String(g.id),name:myName})); }
+    catch(e){ toast('تعذر إرسال اللعبة إلى شاشة HDMI'); }
+    return;
+  }
   playT0=Date.now(); lastG={id:g.id,title:g.title}; try{localStorage.setItem('gl-last',JSON.stringify(lastG));}catch(e){}
   mode='play'; document.body.classList.add('playing'); $('loading').style.display='flex'; $('loading').textContent='جاري تحميل '+g.title+'…';
   current=g; gains=[];
@@ -1995,7 +2001,14 @@ function connectScreen(url){
     var m=d.m; if(!m)return;
     var id='r:'+d.from;
     if(d.from==='app'){
-      if(m.t==='lib'){ if(LAN)loadGames(); return; }   // قبل: كل إشعار يعيد تحميل المكتبة كلها ويرفعها من جديد = حلقة ما تنتهي
+      if(m.t==='lib'){ if(LAN)loadGames(); return; }   // إشعار تحديث مكتبة المتصفح
+      if(HDMI && m.t==='launch'){
+        if(m.name && !myName){ myName=String(m.name).slice(0,24); try{localStorage.setItem('gl-name',myName);}catch(x){} }
+        var target=null;
+        for(var gi=0;gi<games.length;gi++) if(String(games[gi].id)===String(m.id)){ target=games[gi]; break; }
+        if(target) launch(target);
+        return;
+      }
     } else if(m.t==='peer'){
       var used={0:1};Object.keys(sources).forEach(function(k){if(k.indexOf('r:')===0&&k!==id&&sources[k].slot!=null)used[sources[k].slot]=1;});
       var s=m.slot; if(s==null||used[s]){ s=null; for(var q=1;q<SLOTS;q++){ if(!used[q]){s=q;break;} } }
