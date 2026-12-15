@@ -213,14 +213,21 @@ jobs:
           EOF
 
 
-      - name: Keep the games folder ready without generating a library
+      - name: Verify the current game library is included
         working-directory: GigenLite-full-v21/GigenLite
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p app/src/main/assets/games
-          test -d app/src/main/assets/games
-          echo "Games folder is present. No game index or placeholder game will be generated."
+          test -s app/src/main/assets/games/index.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          index = Path('app/src/main/assets/games/index.json')
+          data = json.loads(index.read_text(encoding='utf-8'))
+          if not data:
+              raise SystemExit('::error::The current game index is empty; refusing to build an APK without games.')
+          print(f'Current game index verified ({len(data) if hasattr(data, "__len__") else "non-empty"} entries/items).')
+          PY
 
       - name: Install Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
@@ -240,7 +247,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gradle --no-daemon --no-build-cache --rerun-tasks --stacktrace clean assembleDebug
+          gradle --no-daemon --gradle-user-home "$RUNNER_TEMP/green-light-gradle-home" --no-build-cache --rerun-tasks --stacktrace clean assembleDebug
 
       - name: Verify APK output
         working-directory: GigenLite-full-v21/GigenLite
