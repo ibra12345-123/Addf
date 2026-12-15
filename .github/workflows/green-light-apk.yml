@@ -209,6 +209,40 @@ jobs:
           </manifest>
           EOF
 
+
+      - name: Bundle the external adventure game
+        working-directory: GigenLite-full-v21/GigenLite
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE="$GITHUB_WORKSPACE/milezero_full (1).html"
+          GAMES_DIR="app/src/main/assets/games"
+          DEST="$GAMES_DIR/mile-zero.html"
+
+          test -s "$SOURCE" || { echo "::error::External game file is missing: $SOURCE"; exit 1; }
+          mkdir -p "$GAMES_DIR"
+          cp "$SOURCE" "$DEST"
+
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          index_path = Path("app/src/main/assets/games/index.json")
+          games = json.loads(index_path.read_text(encoding="utf-8")) if index_path.exists() else []
+          if not isinstance(games, list):
+              raise SystemExit("games/index.json must contain a JSON array")
+
+          game = {"id": "mile-zero", "url": "games/mile-zero.html", "category": "adventure"}
+          games = [item for item in games if not (isinstance(item, dict) and item.get("id") == game["id"])]
+          games.append(game)
+          index_path.write_text(json.dumps(games, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+          print("Bundled MILE ZERO as an adventure game.")
+          PY
+
+          test -s "$DEST"
+          test -s "app/src/main/assets/games/index.json"
+          ls -lh "$DEST" "app/src/main/assets/games/index.json"
+
       - name: Install Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -223,6 +257,14 @@ jobs:
         run: |
           test -s app/build/outputs/apk/debug/app-debug.apk
           ls -lh app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Verify the external game is inside the APK
+        working-directory: GigenLite-full-v21/GigenLite
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -F "assets/games/mile-zero.html"
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -F "assets/games/index.json"
 
       - name: Upload Green Light APK
         uses: actions/upload-artifact@v4
