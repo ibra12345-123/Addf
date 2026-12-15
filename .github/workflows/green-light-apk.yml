@@ -128,6 +128,7 @@ jobs:
           import android.os.Bundle;
           import android.view.Display;
           import android.view.WindowManager;
+          import android.util.Log;
           import android.webkit.WebChromeClient;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
@@ -194,12 +195,14 @@ jobs:
                   try {
                       hdmiPresentation = new Presentation(this, target);
                       hdmiPresentation.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                      hdmiPresentation.setContentView(createHdmiWebView(MainActivity.this));
+                      // A Presentation has its own display-specific Context and metrics.
+                      hdmiPresentation.setContentView(createHdmiWebView(hdmiPresentation.getContext()));
                       hdmiPresentation.setOnDismissListener(dialog -> {
                           if (hdmiPresentation != null && !hdmiPresentation.isShowing()) hdmiPresentation = null;
                       });
                       hdmiPresentation.show();
                   } catch (Exception e) {
+                      Log.e("GreenLightHDMI", "Unable to show external HDMI presentation", e);
                       closeHdmiPresentation();
                   }
               }
