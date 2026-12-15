@@ -1702,7 +1702,7 @@ function launch(g){
   playT0=Date.now(); lastG={id:g.id,title:g.title}; try{localStorage.setItem('gl-last',JSON.stringify(lastG));}catch(e){}
   mode='play'; document.body.classList.add('playing'); $('loading').style.display='flex'; $('loading').textContent='جاري تحميل '+g.title+'…';
   current=g; gains=[];
-  fetch(g.url).then(function(r){if(!r.ok)throw new Error(r.status);return r.text();}).then(function(html){
+  readGameAsset(g.url).then(function(html){
     if(mode!=='play')return;
     splitSup=/name=["']gigen-split["']/i.test(html);
     if(!LAN){ metaCache[g.id]=readMeta(html); applyMeta(g); if(isLocked(g)){ exitGame(); refreshView(); askUnlock(g); return; } }
@@ -1806,6 +1806,16 @@ function back(){
 }
 
 /* ---------- الألعاب: من التطبيق، أو من استضافة الجوال إذا كنا في المتصفح ---------- */
+/* Android WebView cannot reliably fetch file:///android_asset files.
+   Read bundled files through the native bridge; browsers/LAN keep normal fetch. */
+function readGameAsset(path){
+  if(!LAN&&HW&&typeof HW.readAsset==='function'){
+    var content=HW.readAsset(String(path||''));
+    return content?Promise.resolve(content):Promise.reject(new Error('Missing Android asset: '+path));
+  }
+  return fetch(path).then(function(r){if(!r.ok)throw new Error(r.status);return r.text();});
+}
+
 var loadSeq=0;
 function refreshView(){ if(view==='home'){renderHome();renderHints();} else if(view==='store'){renderStore();renderHints();} else renderDeck(); }
 function loadGames(){
@@ -1821,12 +1831,19 @@ function loadGames(){
     }
     games.forEach(applyMeta); refreshView();
     Promise.all(games.map(function(g){
-      return fetch(g.url).then(function(r){if(!r.ok)throw 0;return r.text();}).then(function(h){metaCache[g.id]=readMeta(h);g.html=h;}).catch(function(){});
+      return readGameAsset(g.url).then(function(h){metaCache[g.id]=readMeta(h);g.html=h;}).catch(function(){});
     })).then(function(){ if(seq!==loadSeq)return; games.forEach(applyMeta); refreshView(); publish(); });
   };
   if(LAN) fetch('/api/library',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){ if(d.code){room=d.code;$('code').textContent=room;$('pill').style.display='';} done(d.games); }).catch(function(){toast('تعذّر جلب الألعاب من الجوال');});
   else if(AN&&AN.getGames){ try{done(JSON.parse(AN.getGames()));}catch(e){done([]);} }
-  else fetch('games/index.json').then(function(r){return r.json();}).then(done).catch(function(){done([]);});
+  else if(!LAN&&HW&&typeof HW.readAsset==='function'){
+    try{
+      var indexText=HW.readAsset('games/index.json');
+      if(!indexText)throw new Error('games/index.json is missing from APK assets');
+      done(JSON.parse(indexText));
+    }catch(e){toast('تعذّر قراءة فهرس الألعاب من ملفات التطبيق');done([]);}
+  }
+  else fetch('games/index.json').then(function(r){if(!r.ok)throw new Error(r.status);return r.json();}).then(done).catch(function(){toast('تعذّر تحميل فهرس الألعاب');done([]);});
 }
 
 /* ---------- استضافة محلية (التطبيق): المتصفح يشغّل ويعالج، والجوال يرسل ضغطات فقط. بدون فيديو ---------- */
