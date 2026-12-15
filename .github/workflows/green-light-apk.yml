@@ -14,8 +14,9 @@ jobs:
   build:
     name: Build Green Light APK
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - name: Checkout repository
+      - name: Checkout the new Green Light project
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
@@ -24,19 +25,197 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build platform
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Prepare Android build files without changing the UI
+        working-directory: GigenLite-full-v21/GigenLite
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -s app/src/main/assets/shell.html
+          test -s app/src/main/java/gigen/lite/web/GigenServer.java
+          test -s app/src/main/java/gigen/lite/web/GigenWebBridge.java
+          test -s app/src/main/java/gigen/lite/web/GigenRecordActivity.java
+          test -s app/src/main/java/gigen/lite/web/GigenRecordService.java
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "GreenLight"
+          include(":app")
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'gigen.lite'
+              compileSdk 35
+
+              defaultConfig {
+                  applicationId 'gigen.lite'
+                  minSdk 23
+                  targetSdk 28
+                  versionCode 1
+                  versionName '1.0'
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          EOF
+
+          mkdir -p app/src/main/java/gigen/lite
+          cat > app/src/main/java/gigen/lite/MainActivity.java <<'EOF'
+          package gigen.lite;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.view.WindowManager;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import gigen.lite.web.GigenWebBridge;
+
+          public class MainActivity extends Activity {
+              private WebView webView;
+              private GigenWebBridge bridge;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+                  webView = new WebView(this);
+                  WebSettings settings = webView.getSettings();
+                  settings.setJavaScriptEnabled(true);
+                  settings.setDomStorageEnabled(true);
+                  settings.setDatabaseEnabled(true);
+                  settings.setAllowFileAccess(true);
+                  settings.setAllowContentAccess(true);
+                  settings.setMediaPlaybackRequiresUserGesture(false);
+                  settings.setJavaScriptCanOpenWindowsAutomatically(true);
+                  settings.setSupportMultipleWindows(false);
+                  settings.setLoadsImagesAutomatically(true);
+                  settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+
+                  webView.setWebViewClient(new WebViewClient());
+                  webView.setWebChromeClient(new WebChromeClient());
+                  bridge = new GigenWebBridge(this, "shell.html");
+                  webView.addJavascriptInterface(bridge, "GigenWeb");
+                  setContentView(webView);
+                  webView.loadUrl("file:///android_asset/shell.html");
+              }
+
+              @Override
+              public void onBackPressed() {
+                  if (webView != null && webView.canGoBack()) webView.goBack();
+                  else super.onBackPressed();
+              }
+
+              @Override
+              protected void onDestroy() {
+                  if (bridge != null) bridge.stop();
+                  if (webView != null) {
+                      webView.removeJavascriptInterface("GigenWeb");
+                      webView.destroy();
+                      webView = null;
+                  }
+                  super.onDestroy();
+              }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.VIBRATE" />
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+
+              <application
+                  android:allowBackup="false"
+                  android:label="Green Light"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar"
+                  android:usesCleartextTraffic="true"
+                  android:supportsRtl="true">
+                  <activity
+                      android:name=".MainActivity"
+                      android:configChanges="orientation|screenSize|keyboardHidden"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <activity
+                      android:name="gigen.lite.web.GigenRecordActivity"
+                      android:exported="false" />
+
+                  <service
+                      android:name="gigen.lite.web.GigenRecordService"
+                      android:exported="false"
+                      android:foregroundServiceType="microphone" />
+              </application>
+          </manifest>
+          EOF
+
       - name: Install Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
 
       - name: Build debug APK
-        working-directory: extracted-GigenLite/GigenLite
-        run: gradle --no-daemon assembleDebug
+        working-directory: GigenLite-full-v21/GigenLite
+        run: gradle --no-daemon --stacktrace assembleDebug
 
-      - name: Upload APK
+      - name: Verify APK output
+        working-directory: GigenLite-full-v21/GigenLite
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload Green Light APK
         uses: actions/upload-artifact@v4
         with:
           name: Green-Light-APK
-          path: extracted-GigenLite/GigenLite/app/build/outputs/apk/debug/app-debug.apk
+          path: GigenLite-full-v21/GigenLite/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
