@@ -235,7 +235,7 @@ jobs:
           game = {"id": "mile-zero", "url": "games/mile-zero.html", "category": "adventure"}
           games = [item for item in games if not (isinstance(item, dict) and item.get("id") == game["id"])]
           games.append(game)
-          index_path.write_text(json.dumps(games, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+          index_path.write_text(json.dumps(games, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
           print("Bundled MILE ZERO as an adventure game.")
           PY
 
