@@ -85,8 +85,8 @@ jobs:
               if not matches:
                   sys.exit(f"::error::لم أجد الملف بالاسم المطابق '{raw}' في أي مكان داخل المستودع.")
               if len(matches) > 1:
-                  found = "\\n".join(str(p.relative_to(repo)) for p in matches)
-                  sys.exit("::error::وجدت أكثر من نسخة بالاسم نفسه؛ لم أختر نسخة عشوائية:\\n" + found)
+                  found = "\n".join(str(p.relative_to(repo)) for p in matches)
+                  sys.exit("::error::وجدت أكثر من نسخة بالاسم نفسه؛ لم أختر نسخة عشوائية:\n" + found)
               source = matches[0]
               shutil.copy2(source, target)
 
@@ -94,8 +94,8 @@ jobs:
               sys.exit("::error::ملف اللعبة غير موجود في مجلد الألعاب أو حجمه صفر.")
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write(f"target={target.relative_to(repo).as_posix()}\\n")
-              out.write(f"filename={raw}\\n")
+              out.write(f"target={target.relative_to(repo).as_posix()}\n")
+              out.write(f"filename={raw}\n")
           print(f"✔ تم العثور على الملف: {source.relative_to(repo)}")
           print(f"✔ مسار التشغيل المعتمد: {target.relative_to(repo)}")
           print("✔ لم يتم تعديل محتوى ملف اللعبة.")
@@ -158,7 +158,7 @@ jobs:
           if not found:
               entries.append(entry)
 
-          index_path.write_text(json.dumps(entries, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+          index_path.write_text(json.dumps(entries, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
           print(f"✔ بطاقة اللعبة جاهزة: {filename} — {category_ar}")
           PY
 
