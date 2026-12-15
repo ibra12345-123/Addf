@@ -61,6 +61,9 @@ jobs:
           test -s app/src/main/java/gigen/lite/web/GigenWebBridge.java
           test -s app/src/main/java/gigen/lite/web/GigenRecordActivity.java
           test -s app/src/main/java/gigen/lite/web/GigenRecordService.java
+          grep -q 'extends Presentation' app/src/main/java/gigen/lite/MainActivity.java
+          grep -q 'DISPLAY_CATEGORY_PRESENTATION' app/src/main/java/gigen/lite/MainActivity.java
+          grep -q 'shell.html?hdmi=1' app/src/main/java/gigen/lite/MainActivity.java
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
@@ -122,7 +125,11 @@ jobs:
           package gigen.lite;
 
           import android.app.Activity;
+          import android.app.Presentation;
+          import android.content.Context;
+          import android.hardware.display.DisplayManager;
           import android.os.Bundle;
+          import android.view.Display;
           import android.view.WindowManager;
           import android.webkit.WebChromeClient;
           import android.webkit.WebSettings;
@@ -133,14 +140,16 @@ jobs:
           public class MainActivity extends Activity {
               private WebView webView;
               private GigenWebBridge bridge;
+              private DisplayManager displayManager;
+              private Presentation hdmiPresentation;
+              private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
+                  @Override public void onDisplayAdded(int displayId) { updateExternalDisplay(); }
+                  @Override public void onDisplayChanged(int displayId) { updateExternalDisplay(); }
+                  @Override public void onDisplayRemoved(int displayId) { updateExternalDisplay(); }
+              };
 
-              @Override
-              protected void onCreate(Bundle savedInstanceState) {
-                  super.onCreate(savedInstanceState);
-                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-
-                  webView = new WebView(this);
-                  WebSettings settings = webView.getSettings();
+              private static void configureWebView(WebView view, GigenWebBridge bridge) {
+                  WebSettings settings = view.getSettings();
                   settings.setJavaScriptEnabled(true);
                   settings.setDomStorageEnabled(true);
                   settings.setDatabaseEnabled(true);
@@ -151,13 +160,64 @@ jobs:
                   settings.setSupportMultipleWindows(false);
                   settings.setLoadsImagesAutomatically(true);
                   settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+                  view.setWebViewClient(new WebViewClient());
+                  view.setWebChromeClient(new WebChromeClient());
+                  view.addJavascriptInterface(bridge, "GigenWeb");
+              }
 
-                  webView.setWebViewClient(new WebViewClient());
-                  webView.setWebChromeClient(new WebChromeClient());
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
                   bridge = new GigenWebBridge(this, "shell.html");
-                  webView.addJavascriptInterface(bridge, "GigenWeb");
+                  webView = new WebView(this);
+                  configureWebView(webView, bridge);
                   setContentView(webView);
                   webView.loadUrl("file:///android_asset/shell.html");
+
+                  displayManager = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
+                  if (displayManager != null) {
+                      displayManager.registerDisplayListener(displayListener, null);
+                      updateExternalDisplay();
+                  }
+              }
+
+              private void updateExternalDisplay() {
+                  if (displayManager == null || isFinishing()) return;
+                  Display[] displays = displayManager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION);
+                  Display target = displays.length == 0 ? null : displays[0];
+                  if (target == null) {
+                      closeHdmiPresentation();
+                      return;
+                  }
+                  if (hdmiPresentation != null && hdmiPresentation.isShowing()
+                          && hdmiPresentation.getDisplay().getDisplayId() == target.getDisplayId()) return;
+                  closeHdmiPresentation();
+                  try {
+                      hdmiPresentation = new Presentation(this, target);
+                      hdmiPresentation.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                      hdmiPresentation.setContentView(createHdmiWebView(hdmiPresentation));
+                      hdmiPresentation.setOnDismissListener(dialog -> {
+                          if (hdmiPresentation != null && !hdmiPresentation.isShowing()) hdmiPresentation = null;
+                      });
+                      hdmiPresentation.show();
+                  } catch (Exception e) {
+                      closeHdmiPresentation();
+                  }
+              }
+
+              private WebView createHdmiWebView(Context context) {
+                  WebView screen = new WebView(context);
+                  configureWebView(screen, bridge);
+                  screen.loadUrl("file:///android_asset/shell.html?hdmi=1");
+                  return screen;
+              }
+
+              private void closeHdmiPresentation() {
+                  if (hdmiPresentation == null) return;
+                  try { hdmiPresentation.dismiss(); } catch (Exception ignored) {}
+                  hdmiPresentation = null;
               }
 
               @Override
@@ -168,6 +228,10 @@ jobs:
 
               @Override
               protected void onDestroy() {
+                  if (displayManager != null) {
+                      try { displayManager.unregisterDisplayListener(displayListener); } catch (Exception ignored) {}
+                  }
+                  closeHdmiPresentation();
                   if (bridge != null) bridge.stop();
                   if (webView != null) {
                       webView.removeJavascriptInterface("GigenWeb");
