@@ -1450,7 +1450,7 @@ function showHome(){
 }
 function showGames(){
   view='cat'; curCat='__all'; focus=0; $('lib').classList.remove('home'); $('lib').classList.remove('store');
-  $('catHead').textContent=sysLang==='ar'?'كل الألعاب':'All Games';
+  $('catHead').textContent=sysLang==='ar'?'كل الألعاب ('+games.length+')':'All Games ('+games.length+')';
   renderDeck();
 }
 function goBackFromCat(){ moving=null; if(curCat==='__all')showHome(); else showStore(); }
@@ -1643,8 +1643,8 @@ function renderDeck(){
     c.addEventListener('click',function(){ if(focus===i) activate(); else {focus=i;layoutDeck();} });
   });
   var none=!catGames(curCat).length;
-  $('empty').style.display=none&&LAN?'block':'none';
-  $('empty').textContent='هذا القسم فارغ — أضف الألعاب من تطبيق الجوال.';
+  $('empty').style.display=none?'block':'none';
+  $('empty').textContent=sysLang==='ar'?'لا توجد ألعاب في المكتبة حالياً.':'No games are available in the library yet.';
   if(focus>=items.length)focus=Math.max(0,items.length-1);
   layoutDeck();
 }
@@ -2282,7 +2282,7 @@ window.GL = window.__GL = {
   state:function(){return {mode:mode,view:view,cat:curCat,room:room,hosting:hosting,pads:slotState.map(function(s){return !!s;}),focus:focus};}
 };
 var room=rand4(); $('code').textContent=room;
-updateChips(); showHome(); fxStart(); applyWall(true);
+updateChips(); showGames(); fxStart(); applyWall(true);
 if(LAN){ $('pill').style.display='none'; lanChooser(); }
 else { src('local',0); rebuild(); setNet('ready'); loadGames(); setTimeout(ensureName, 400); }
 document.documentElement.setAttribute('dir', sysLang==='ar'?'rtl':'ltr');
