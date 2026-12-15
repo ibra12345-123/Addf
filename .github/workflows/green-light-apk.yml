@@ -260,6 +260,7 @@ jobs:
                   android:label="Green Light"
                   android:theme="@android:style/Theme.Material.Light.NoActionBar"
                   android:usesCleartextTraffic="true"
+                  android:hardwareAccelerated="true"
                   android:supportsRtl="true">
                   <activity
                       android:name=".MainActivity"
