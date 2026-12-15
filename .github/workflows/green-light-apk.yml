@@ -61,9 +61,6 @@ jobs:
           test -s app/src/main/java/gigen/lite/web/GigenWebBridge.java
           test -s app/src/main/java/gigen/lite/web/GigenRecordActivity.java
           test -s app/src/main/java/gigen/lite/web/GigenRecordService.java
-          grep -q 'extends Presentation' app/src/main/java/gigen/lite/MainActivity.java
-          grep -q 'DISPLAY_CATEGORY_PRESENTATION' app/src/main/java/gigen/lite/MainActivity.java
-          grep -q 'shell.html?hdmi=1' app/src/main/java/gigen/lite/MainActivity.java
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
@@ -242,6 +239,10 @@ jobs:
               }
           }
           EOF
+
+          grep -q 'extends Presentation' app/src/main/java/gigen/lite/MainActivity.java
+          grep -q 'DISPLAY_CATEGORY_PRESENTATION' app/src/main/java/gigen/lite/MainActivity.java
+          grep -q 'shell.html?hdmi=1' app/src/main/java/gigen/lite/MainActivity.java
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
