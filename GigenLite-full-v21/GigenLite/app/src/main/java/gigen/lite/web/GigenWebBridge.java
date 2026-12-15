@@ -140,6 +140,22 @@ public class GigenWebBridge {
         }
     }
 
+    /** Read bundled game/library files directly from Android assets.
+     * WebView fetch(file:///android_asset/...) is blocked by file-origin/CORS rules on many versions. */
+    @JavascriptInterface public String readAsset(String path) {
+        if (path == null || path.isEmpty() || path.startsWith("/") ||
+                path.contains("..") || path.contains("\\\\")) return "";
+        try (InputStream in = ctx.getAssets().open(path);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+            return out.toString("UTF-8");
+        } catch (IOException ignored) {
+            return "";
+        }
+    }
+
     @JavascriptInterface public void stop() { synchronized (LOCK) { if (server != null) { server.stop(); server = null; } } }
     @JavascriptInterface public void putGame(String id, String html) { synchronized (LOCK) { if (server != null) server.putGame(id, html); } }
     /** يسجّل ملف خارجي (فيديو/صوت/صورة) بصيغة base64 ليصير متاح على http://.../asset/<id> بدعم Range */
