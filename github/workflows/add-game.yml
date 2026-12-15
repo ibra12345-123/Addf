@@ -1,0 +1,143 @@
+name: إضافة لعبة إلى جيرين لايت
+
+# التشغيل يدوي فقط: من تبويب Actions في GitHub اختر هذا السير، ثم Run workflow.
+# الشرط الوحيد: تكون قد رفعت ملف اللعبة (HTML واحد) مسبقاً داخل app/src/main/assets/games/
+# هذا السير لا يفك أي ضغط ولا يتعامل مع أي أرشيف — فقط يسجّل مسار ملف موجود فعلاً.
+
+on:
+  workflow_dispatch:
+    inputs:
+      game_file:
+        description: 'اسم ملف اللعبة بالضبط كما هو داخل app/src/main/assets/games/ (مثال: space-race.html)'
+        required: true
+        type: string
+      category:
+        description: 'قسم اللعبة'
+        required: true
+        type: choice
+        default: أخرى
+        options:
+          - مغامرة
+          - سباق
+          - سيارات
+          - أكشن
+          - قتال
+          - تصويب
+          - رياضة
+          - كرة قدم
+          - ألغاز
+          - ذكاء
+          - استراتيجية
+          - محاكاة
+          - رعب
+          - أطفال
+          - تعليمية
+          - أركيد
+          - ورق ولوحية
+          - أخرى
+
+permissions:
+  contents: write
+
+jobs:
+  add-game:
+    runs-on: ubuntu-latest
+    steps:
+      - name: جلب المستودع
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: تسجيل اللعبة في games/index.json
+        env:
+          GAME_FILE: ${{ inputs.game_file }}
+          CATEGORY: ${{ inputs.category }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, sys
+
+          games_dir = "app/src/main/assets/games"
+          index_path = os.path.join(games_dir, "index.json")
+
+          raw_file = os.environ["GAME_FILE"].strip()
+          category_ar = os.environ["CATEGORY"].strip()
+
+          # خريطة الاسم العربي -> المعرف المستخدم داخل shell.html (قائمة CATS)
+          CAT_MAP = {
+              "مغامرة": "adventure", "سباق": "racing", "سيارات": "cars",
+              "أكشن": "action", "قتال": "fighting", "تصويب": "shooting",
+              "رياضة": "sports", "كرة قدم": "football", "ألغاز": "puzzle",
+              "ذكاء": "brain", "استراتيجية": "strategy", "محاكاة": "simulation",
+              "رعب": "horror", "أطفال": "kids", "تعليمية": "education",
+              "أركيد": "arcade", "ورق ولوحية": "board", "أخرى": "other",
+          }
+          category = CAT_MAP.get(category_ar)
+          if not category:
+              sys.exit(f"✗ قسم غير معروف: {category_ar}")
+
+          # السماح بإدخال الاسم مع أو بدون "games/" في البداية، ومنع أي مسار خارج المجلد
+          file_name = raw_file.replace("\\", "/")
+          if file_name.startswith("games/"):
+              file_name = file_name[len("games/"):]
+          if "/" in file_name or ".." in file_name:
+              sys.exit(f"✗ اسم الملف لازم يكون اسم ملف فقط بدون مسارات: {raw_file}")
+          if not file_name.lower().endswith(".html"):
+              sys.exit(f"✗ ملف اللعبة لازم يكون .html: {raw_file}")
+
+          game_path = os.path.join(games_dir, file_name)
+          if not os.path.isfile(game_path):
+              sys.exit(
+                  "✗ ما لقيت الملف: " + game_path + "\n"
+                  "ارفع ملف اللعبة أولاً إلى app/src/main/assets/games/ بنفس هذا الاسم، "
+                  "ثم شغّل السير من جديد."
+              )
+
+          # المعرف (id) مبني من اسم الملف: إنجليزي، بدون مسافات
+          stem = file_name[:-len(".html")]
+          game_id = re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-")
+          if not game_id:
+              sys.exit(
+                  "✗ ما قدرت أستخرج معرّف (id) صالح من اسم الملف: " + file_name + "\n"
+                  "سمّ ملف اللعبة بحروف/أرقام إنجليزية (مثل space-race.html) وأعد المحاولة."
+              )
+
+          os.makedirs(games_dir, exist_ok=True)
+          if os.path.isfile(index_path):
+              with open(index_path, "r", encoding="utf-8") as f:
+                  try:
+                      entries = json.load(f)
+                  except json.JSONDecodeError:
+                      sys.exit(f"✗ {index_path} موجود لكنه ليس JSON صالح — صلّحه يدوياً أولاً.")
+              if not isinstance(entries, list):
+                  sys.exit(f"✗ {index_path} لازم يكون مصفوفة JSON [].")
+          else:
+              entries = []
+
+          entry = {"id": game_id, "url": f"games/{file_name}", "category": category}
+
+          existing = next((e for e in entries if e.get("id") == game_id), None)
+          if existing:
+              existing.update(entry)
+              action = "تحديث"
+          else:
+              entries.append(entry)
+              action = "إضافة"
+
+          with open(index_path, "w", encoding="utf-8") as f:
+              json.dump(entries, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+
+          print(f"✓ {action} اللعبة: id={game_id}  url=games/{file_name}  category={category} ({category_ar})")
+          PY
+
+      - name: حفظ التعديل (commit + push)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add app/src/main/assets/games/index.json
+          if git diff --cached --quiet; then
+            echo "لا يوجد تغيير يحتاج حفظ (اللعبة مسجّلة مسبقاً بنفس البيانات)."
+          else
+            git commit -m "إضافة لعبة: ${{ inputs.game_file }} (${{ inputs.category }})"
+            git push
+          fi
