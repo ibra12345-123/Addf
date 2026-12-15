@@ -221,12 +221,23 @@ jobs:
           test -s app/src/main/assets/games/index.json
           python3 - <<'PY'
           import json
-          from pathlib import Path
+          from pathlib import Path, PurePosixPath
           index = Path('app/src/main/assets/games/index.json')
           data = json.loads(index.read_text(encoding='utf-8'))
-          if not data:
-              raise SystemExit('::error::The current game index is empty; refusing to build an APK without games.')
-          print(f'Current game index verified ({len(data) if hasattr(data, "__len__") else "non-empty"} entries/items).')
+          if not isinstance(data, list) or not data:
+              raise SystemExit('::error::The current game index must be a non-empty JSON array.')
+          checked = 0
+          for number, game in enumerate(data, 1):
+              if not isinstance(game, dict) or not game.get('id') or not game.get('url'):
+                  raise SystemExit(f'::error::Invalid game entry #{number}: id/url are required.')
+              rel = PurePosixPath(str(game['url']))
+              if rel.is_absolute() or '..' in rel.parts or not str(rel).startswith('games/'):
+                  raise SystemExit(f'::error::Unsafe or invalid game path in entry #{number}: {rel}')
+              asset = Path('app/src/main/assets') / Path(*rel.parts)
+              if not asset.is_file() or asset.stat().st_size == 0:
+                  raise SystemExit(f'::error::Game file missing or empty for {game["id"]}: {asset}')
+              checked += 1
+          print(f'Verified {checked} game entries and their HTML files.')
           PY
 
       - name: Install Gradle 8.9
@@ -254,6 +265,35 @@ jobs:
         run: |
           test -s app/build/outputs/apk/debug/app-debug.apk
           ls -lh app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Verify every indexed game is packaged inside the APK
+        working-directory: GigenLite-full-v21/GigenLite
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import zipfile
+          from pathlib import PurePosixPath
+          apk = 'app/build/outputs/apk/debug/app-debug.apk'
+          with zipfile.ZipFile(apk) as z:
+              names = set(z.namelist())
+              index_name = 'assets/games/index.json'
+              if index_name not in names:
+                  raise SystemExit('::error::APK is missing assets/games/index.json')
+              games = json.loads(z.read(index_name).decode('utf-8'))
+              if not isinstance(games, list) or not games:
+                  raise SystemExit('::error::APK contains an empty or invalid game index')
+              for game in games:
+                  rel = PurePosixPath(str(game['url']))
+                  asset_name = 'assets/' + str(rel)
+                  if asset_name not in names or not z.getinfo(asset_name).file_size:
+                      raise SystemExit(f'::error::APK is missing game asset: {asset_name}')
+              shell = z.read('assets/shell.html').decode('utf-8')
+              if 'readGameAsset' not in shell:
+                  raise SystemExit('::error::APK shell is missing the Android asset-loading fix')
+              print(f'APK contains {len(games)} indexed game(s), all game files, and the fixed game loader.')
+          PY
 
       - name: Upload Green Light APK
         uses: actions/upload-artifact@v4
