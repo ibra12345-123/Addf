@@ -2,6 +2,10 @@
   {
     "id": "milezero-full-1",
     "url": "games/milezero_full (1).html",
-    "category": "adventure"
+    "category": "adventure",
+    "title": "MILE ZERO",
+    "desc": "لعبة سفر طويل بسيارة أو كرفان على طريق لا ينتهي وصحراء مفتوحة. جوع وعطش وتعب وإصلاح وتعديل محركات، والعب مع صديق بشاشة مقسّمة أو أونلاين.",
+    "genre": "قيادة",
+    "players": "1-2"
   }
 ]
