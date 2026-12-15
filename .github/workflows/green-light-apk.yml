@@ -194,7 +194,7 @@ jobs:
                   try {
                       hdmiPresentation = new Presentation(this, target);
                       hdmiPresentation.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                      hdmiPresentation.setContentView(createHdmiWebView(hdmiPresentation));
+                      hdmiPresentation.setContentView(createHdmiWebView(MainActivity.this));
                       hdmiPresentation.setOnDismissListener(dialog -> {
                           if (hdmiPresentation != null && !hdmiPresentation.isShowing()) hdmiPresentation = null;
                       });
