@@ -1,11 +1,10 @@
-# سير عمل إضافة الألعاب الخارجية إلى Green Light
-name: إضافة لعبة جديدة
+name: فك ضغط ملف ZIP
 
 on:
   workflow_dispatch:
     inputs:
       zip_name:
-        description: 'اسم ملف ZIP الموجود في جذر المستودع فقط، مثال: my-game.zip'
+        description: 'اكتب اسم ملف ZIP الموجود في جذر المستودع، مثال: my-game.zip'
         required: true
         type: string
 
@@ -13,261 +12,105 @@ permissions:
   contents: write
 
 concurrency:
-  group: add-game
+  group: unzip-selected-zip
   cancel-in-progress: false
 
-env:
-  BRANCH: main
-  # هذا هو مجلد التطبيق الذي يبنيه سير عمل APK فعليًا
-  ASSETS_DIR: extracted-GigenLite/GigenLite/app/src/main/assets
-
 jobs:
-  add-game:
+  unzip:
     runs-on: ubuntu-latest
     steps:
       - name: تنزيل المستودع
         uses: actions/checkout@v4
         with:
-          ref: ${{ env.BRANCH }}
+          ref: main
 
-      - name: التحقق من ملف ZIP في جذر المستودع
-        id: pick
-        env:
-          ZIP_NAME: ${{ inputs.zip_name }}
-        run: |
-          case "$ZIP_NAME" in
-            ""|*/*|*\\*)
-              echo "::error::اكتب اسم ملف ZIP فقط دون مجلد أو مسار."
-              exit 1
-              ;;
-          esac
-          case "$ZIP_NAME" in
-            *.zip|*.ZIP) ;;
-            *) echo "::error::الملف المحدد ليس ZIP."; exit 1 ;;
-          esac
-          [ -f "$ZIP_NAME" ] || { echo "::error::لم يتم العثور على $ZIP_NAME في جذر المستودع."; exit 1; }
-          echo "تم العثور على: $ZIP_NAME"
-
-      - name: فك الحزمة وإنشاء بطاقة مكتملة والتحقق منها
+      - name: فك ضغط الملف المحدد فقط
+        id: extract
         env:
           ZIP_NAME: ${{ inputs.zip_name }}
         run: |
           python3 - <<'PY'
-          import os, re, sys, json, html, shutil, zipfile, pathlib
+          import os
+          import sys
+          import stat
+          import shutil
+          import zipfile
+          from pathlib import Path, PurePosixPath
 
-          assets = pathlib.Path(os.environ["ASSETS_DIR"])
-          games = assets / "games"
-          games.mkdir(parents=True, exist_ok=True)
-          index_path = games / "index.json"
+          archive_name = os.environ["ZIP_NAME"].strip()
+
+          # اسم ملف فقط: لا يُسمح بمسارات أو أسماء خارج جذر المستودع.
+          if not archive_name or "/" in archive_name or "\\" in archive_name:
+              sys.exit("::error::اكتب اسم الملف فقط، بدون مسار أو مجلد.")
+          if Path(archive_name).suffix.lower() != ".zip":
+              sys.exit("::error::الملف يجب أن يكون بامتداد ZIP.")
+
+          archive = Path(archive_name)
+          if not archive.is_file():
+              sys.exit(f"::error::لم أجد الملف {archive_name} في جذر المستودع.")
+
+          output_name = archive.stem
+          if output_name in ("", ".", ".."):
+              sys.exit("::error::اسم الملف لا يصلح لإنشاء مجلد.")
+
+          output_dir = Path(output_name)
+          if output_dir.exists():
+              sys.exit(f"::error::المجلد {output_name} موجود مسبقًا؛ لم أستبدل أي ملفات.")
+
+          temp_dir = Path("/tmp/green-light-unzip")
+          shutil.rmtree(temp_dir, ignore_errors=True)
+          temp_dir.mkdir(parents=True)
+
           try:
-              index = json.loads(index_path.read_text(encoding="utf-8")) if index_path.exists() else []
-          except Exception as e:
-              sys.exit("::error::games/index.json غير صالح: " + str(e))
-          if not isinstance(index, list):
-              sys.exit("::error::games/index.json يجب أن يكون مصفوفة.")
+              with zipfile.ZipFile(archive) as zf:
+                  for item in zf.infolist():
+                      raw_name = item.filename.replace("\\", "/")
+                      relative = PurePosixPath(raw_name)
 
-          def fail(msg):
-              print("::error::" + msg)
-              sys.exit(1)
+                      if relative.is_absolute() or ".." in relative.parts:
+                          raise ValueError(f"مسار غير آمن داخل ZIP: {item.filename}")
 
-          def safe_extract(zpath, dest):
-              base = dest.resolve()
-              with zipfile.ZipFile(zpath) as z:
-                  for item in z.infolist():
-                      name = item.filename.replace("\\", "/")
-                      if name.startswith("__MACOSX/") or name.endswith((".DS_Store", "Thumbs.db")):
-                          continue
-                      target = (base / name).resolve()
-                      if target != base and base not in target.parents:
-                          fail("ملف داخل ZIP يحاول الخروج من مجلد الاستخراج: " + item.filename)
+                      # ارفض الروابط الرمزية لتجنب الكتابة خارج مجلد الاستخراج.
+                      mode = item.external_attr >> 16
+                      if stat.S_ISLNK(mode):
+                          raise ValueError(f"الملف يحتوي رابطًا رمزيًا غير مسموح: {item.filename}")
+
+                      target = temp_dir.joinpath(*relative.parts)
                       if item.is_dir():
                           target.mkdir(parents=True, exist_ok=True)
                       else:
                           target.parent.mkdir(parents=True, exist_ok=True)
-                          with z.open(item) as src, open(target, "wb") as dst:
-                              shutil.copyfileobj(src, dst)
+                          with zf.open(item) as source, target.open("wb") as destination:
+                              shutil.copyfileobj(source, destination)
 
-          def flatten(root):
-              while True:
-                  items = list(root.iterdir())
-                  if len(items) == 1 and items[0].is_dir():
-                      root = items[0]
-                  else:
-                      return root
-
-          def read_text(path):
-              return path.read_text(encoding="utf-8", errors="ignore")
-
-          def html_title(path, fallback):
-              text = read_text(path)
-              m = re.search(r"<title[^>]*>(.*?)</title>", text, re.I | re.S)
-              return html.unescape(re.sub(r"<[^>]+>", "", m.group(1)).strip()) if m else fallback
-
-          def html_meta(path, names):
-              text = read_text(path)
-              for name in names:
-                  m = re.search(r"""<meta[^>]+(?:name|property)=["']""" + re.escape(name) + r"""["'][^>]+content=["']([^"']*)""", text, re.I)
-                  if not m:
-                      m = re.search(r"""<meta[^>]+content=["']([^"']*)["'][^>]+(?:name|property)=["']""" + re.escape(name) + r"""["']""", text, re.I)
-                  if m and m.group(1).strip():
-                      return html.unescape(m.group(1).strip())
-              return ""
-          def norm_category(value):
-              v = str(value or "").strip().lower()
-              allowed = {
-                  "adventure":"adventure", "مغامرة":"adventure", "المغامرة":"adventure",
-                  "racing":"racing", "race":"racing", "سباق":"racing", "السباق":"racing",
-                  "cars":"cars", "car":"cars", "سيارات":"cars", "قيادة":"cars", "قياده":"cars",
-                  "action":"action", "أكشن":"action", "اكشن":"action",
-                  "fighting":"fighting", "قتال":"fighting",
-                  "shooting":"shooting", "تصويب":"shooting",
-                  "sports":"sports", "رياضة":"sports", "رياضه":"sports",
-                  "football":"football", "كرة قدم":"football",
-                  "puzzle":"puzzle", "ألغاز":"puzzle", "الغاز":"puzzle",
-                  "brain":"brain", "ذكاء":"brain",
-                  "strategy":"strategy", "استراتيجية":"strategy", "استراتيجيه":"strategy",
-                  "simulation":"simulation", "محاكاة":"simulation", "محاكاه":"simulation",
-                  "horror":"horror", "رعب":"horror",
-                  "kids":"kids", "أطفال":"kids", "اطفال":"kids",
-                  "education":"education", "تعليمية":"education", "تعليميه":"education",
-                  "arcade":"arcade", "أركيد":"arcade", "اركيد":"arcade",
-                  "board":"board", "ورق ولوحية":"board", "لوحية":"board",
-                  "other":"other", "أخرى":"other", "اخرى":"other"
-              }
-              return allowed.get(v, "other")
-
-          def safe_rel(value):
-              value = str(value or "").replace("\\\\", "/")
-              p = pathlib.PurePosixPath(value)
-              if p.is_absolute() or ".." in p.parts:
-                  return None
-              return str(p)
-
-          zip_name = os.environ["ZIP_NAME"]
-          gid = re.sub(r"[^a-z0-9_-]+", "-", pathlib.Path(zip_name).stem.lower()).strip("-")
-          if not gid:
-              fail("اسم ZIP لا ينتج معرّف لعبة صالحًا.")
-          launcher = games / (gid + ".html")
-          pkg_dir = games / gid
-          if launcher.exists() or pkg_dir.exists() or any(isinstance(x, dict) and x.get("id") == gid for x in index):
-              fail(gid + ": توجد لعبة بهذا المعرّف مسبقًا. لم يتم استبدال أو حذف أي ملف.")
-
-          tmp = pathlib.Path("/tmp/green-light-game")
-          shutil.rmtree(tmp, ignore_errors=True)
-          tmp.mkdir(parents=True)
-          try:
-              safe_extract(zip_name, tmp)
           except zipfile.BadZipFile:
-              fail("الملف المحدد ليس ZIP صالحًا.")
-          root = flatten(tmp)
-          all_files = [p for p in root.rglob("*") if p.is_file()]
-          if not all_files:
-              fail("ملف ZIP فارغ.")
+              sys.exit("::error::الملف المحدد ليس ZIP صالحًا.")
+          except (ValueError, OSError) as error:
+              sys.exit(f"::error::تعذر فك الضغط بأمان: {error}")
 
-          # اختر ملف gigen.json الأكثر اكتمالًا، وليس أول ملف يظهر؛
-          # هذا يدعم الحزم التي تضع manifest الحقيقي داخل مجلد فرعي.
-          manifests = []
-          for mp in root.rglob("gigen.json"):
-              try:
-                  data = json.loads(read_text(mp))
-                  if not isinstance(data, dict):
-                      continue
-                  entry = safe_rel(data.get("entry") or "index.html")
-                  valid_entry = bool(entry and (mp.parent / entry).is_file())
-                  score = sum(1 for k in ("title", "desc", "category", "cover", "color", "players") if data.get(k))
-                  score += 3 if valid_entry else -10
-                  manifests.append((score, mp, data, entry, valid_entry))
-              except Exception:
-                  continue
+          if not any(temp_dir.iterdir()):
+              sys.exit("::error::ملف ZIP فارغ.")
 
-          if manifests:
-              manifests.sort(key=lambda x: (x[0], len(x[1].parts)), reverse=True)
-              _, manifest_path, manifest, entry, valid_entry = manifests[0]
-              if not valid_entry:
-                  fail("ملف gigen.json المختار لا يشير إلى ملف entry موجود.")
-              manifest_dir = manifest_path.parent
-          else:
-              html_files = [p for p in all_files if p.suffix.lower() in (".html", ".htm")]
-              if not html_files:
-                  fail("لم أجد gigen.json صالحًا أو ملف HTML داخل ZIP.")
-              entry_file = next((p for p in html_files if p.name.lower() == "index.html"), html_files[0])
-              manifest_dir = root
-              manifest_path = manifest_dir / "gigen.json"
-              entry = entry_file.relative_to(manifest_dir).as_posix()
-              manifest = {"entry": entry}
+          # ضع الملفات المستخرجة في مجلد يحمل اسم ملف ZIP.
+          temp_dir.rename(output_dir)
 
-          entry_file = manifest_dir / entry
-          if not entry_file.is_file():
-              fail("ملف الدخول غير موجود: " + str(entry))
+          # احذف الأرشيف بعد نجاح فك الضغط فقط.
+          archive.unlink()
 
-          # إكمال بيانات البطاقة من manifest ووسوم HTML.
-          title = str(manifest.get("title") or html_title(entry_file, pathlib.Path(zip_name).stem)).strip()
-          desc = str(manifest.get("desc") or html_meta(entry_file, ["description", "gl:desc", "gigen-desc"]) or ("لعبة خارجية مضافة إلى Green Light: " + title)).strip()
-          category = norm_category(manifest.get("category") or html_meta(entry_file, ["gigen-category", "gl:genre"]) or "other")
-          color = str(manifest.get("color") or html_meta(entry_file, ["gigen-color", "gl:color"]) or "#3a82e8").strip()
-          if not re.fullmatch(r"#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?", color):
-              color = "#3a82e8"
-          players = str(manifest.get("players") or html_meta(entry_file, ["gigen-players", "gl:players"]) or "1").strip()
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"folder={output_name}\n")
 
-          cover = manifest.get("cover") or html_meta(entry_file, ["gigen-cover", "gl:cover"])
-          if isinstance(cover, str) and cover.startswith("data:image/"):
-              pass
-          else:
-              cover_rel = safe_rel(cover) if cover else None
-              if not cover_rel or not (manifest_dir / cover_rel).is_file():
-                  # غلاف SVG محلي مضمون حتى لو لم تتضمن الحزمة صورة.
-                  cover_rel = "green-light-cover.svg"
-                  svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600" viewBox="0 0 900 600">
-          <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="{color}"/><stop offset="1" stop-color="#101827"/></linearGradient></defs>
-          <rect width="900" height="600" fill="url(#g)"/><circle cx="740" cy="90" r="210" fill="#ffffff" opacity=".08"/>
-          <text x="450" y="285" text-anchor="middle" fill="#ffffff" font-family="Arial,sans-serif" font-size="54" font-weight="700">{html.escape(title[:28])}</text>
-          <text x="450" y="360" text-anchor="middle" fill="#ffffff" opacity=".8" font-family="Arial,sans-serif" font-size="25">GREEN LIGHT</text></svg>'''
-                  (manifest_dir / cover_rel).write_text(svg, encoding="utf-8")
-              cover = cover_rel
-
-          manifest.update({
-              "entry": entry,
-              "title": title,
-              "desc": desc,
-              "category": category,
-              "color": color,
-              "players": players,
-              "cover": cover
-          })
-          manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-
-          # احتفظ ببنية ملفات اللعبة كما هي؛ وجّه التطبيق إلى مجلد manifest الحقيقي.
-          shutil.copytree(root, pkg_dir)
-          rel_manifest_dir = manifest_dir.relative_to(root).as_posix()
-          package_path = gid + (("/" + rel_manifest_dir) if rel_manifest_dir != "." else "")
-          launcher.write_text(
-              '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="gigen-package" content="' +
-              package_path + '/"></head><body></body></html>',
-              encoding="utf-8"
-          )
-
-          # فحص نهائي مطابق لطريقة تحميل التطبيق: manifest + entry + cover + بطاقة index.
-          copied_manifest = pkg_dir / rel_manifest_dir / "gigen.json" if rel_manifest_dir != "." else pkg_dir / "gigen.json"
-          checked = json.loads(copied_manifest.read_text(encoding="utf-8"))
-          if not checked.get("title") or not checked.get("desc") or not checked.get("category"):
-              fail("فشل التحقق من بيانات البطاقة بعد النسخ.")
-          if not (copied_manifest.parent / checked["entry"]).is_file():
-              fail("ملف الدخول لا يعمل مساره بعد النسخ.")
-          if not str(checked["cover"]).startswith("data:image/") and not (copied_manifest.parent / checked["cover"]).is_file():
-              fail("صورة البطاقة غير موجودة بعد النسخ.")
-          index.append({"id": gid, "url": "games/" + gid + ".html"})
-          index_path.write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
-          print("✔ أضيفت اللعبة: " + title)
-          print("✔ القسم: " + category + " | الوصف: موجود | الغلاف: موجود | ملف الدخول: موجود")
-          print("✔ عدد ملفات الحزمة: " + str(sum(1 for p in pkg_dir.rglob("*") if p.is_file())))
+          print(f"✔ تم فك ضغط {archive_name} داخل المجلد {output_name}")
+          print("✔ لم يتم إنشاء مكتبة أو فهرس أو بطاقة لعبة أو أي إعدادات إضافية.")
           PY
 
-      - name: اعتماد ملفات اللعبة فقط
+      - name: حفظ الملفات المستخرجة في المستودع
+        env:
+          OUTPUT_FOLDER: ${{ steps.extract.outputs.folder }}
+          ZIP_NAME: ${{ inputs.zip_name }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # لا يحذف ZIP، ولا يغيّر ملفات خارج مجلد ألعاب التطبيق المبني.
-          git add "$ASSETS_DIR/games"
-          git commit -m "إضافة لعبة خارجية إلى Green Light"
-          git pull --rebase origin "$BRANCH"
-          git push origin "HEAD:$BRANCH"
+          git add -- "$OUTPUT_FOLDER" "$ZIP_NAME"
+          git commit -m "فك ضغط الملف: $ZIP_NAME"
+          git push origin HEAD:main
