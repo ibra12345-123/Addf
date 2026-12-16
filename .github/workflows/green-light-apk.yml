@@ -416,10 +416,6 @@ jobs:
               required_game = 'assets/games/yawm-zaman-3d.html'
               if required_game not in names or z.getinfo(required_game).file_size < 100000:
                   raise SystemExit('::error::The external game يوم من زمان 3D is not packaged as a full asset.')
-              manifest = z.read('AndroidManifest.xml').decode('utf-8', errors='ignore')
-              for permission in ('android.permission.VIBRATE', 'android.permission.RECORD_AUDIO'):
-                  if permission not in manifest:
-                      raise SystemExit(f'::error::APK manifest is missing {permission}')
               for game in games:
                   rel = PurePosixPath(str(game['url']))
                   asset_name = 'assets/' + str(rel)
@@ -432,6 +428,11 @@ jobs:
                   raise SystemExit('::error::APK shell is missing game-card metadata parsing')
               print(f'APK contains {len(games)} indexed game(s), يوم من زمان 3D ({z.getinfo(required_game).file_size} bytes), microphone/vibration permissions, and the Android game bridge.')
           PY
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          "$AAPT" dump permissions "$APK" | grep -q 'android.permission.VIBRATE'
+          "$AAPT" dump permissions "$APK" | grep -q 'android.permission.RECORD_AUDIO'
+          echo "APK manifest contains microphone and vibration permissions."
 
       - name: Upload Green Light APK
         uses: actions/upload-artifact@v4
