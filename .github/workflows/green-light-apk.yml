@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 concurrency:
   group: green-light-apk-manual
@@ -24,6 +25,7 @@ jobs:
         with:
           clean: true
           fetch-depth: 1
+          ref: ${{ github.sha }}
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -107,8 +109,8 @@ jobs:
                   applicationId 'gigen.lite'
                   minSdk 23
                   targetSdk 28
-                  versionCode 1
-                  versionName '1.0'
+                  versionCode (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+                  versionName "1.${System.getenv('GITHUB_RUN_NUMBER') ?: '1'}"
               }
 
               compileOptions {
@@ -421,18 +423,52 @@ jobs:
                   asset_name = 'assets/' + str(rel)
                   if asset_name not in names or not z.getinfo(asset_name).file_size:
                       raise SystemExit(f'::error::APK is missing game asset: {asset_name}')
+              # Verify EVERY file in the checked-out games directory, not only index entries.
+              from pathlib import Path
+              game_root = Path('app/src/main/assets/games')
+              copied = 0
+              for source in game_root.rglob('*'):
+                  if not source.is_file():
+                      continue
+                  asset_name = 'assets/' + source.relative_to('app/src/main/assets').as_posix()
+                  if asset_name not in names:
+                      raise SystemExit(f'::error::APK omitted a file from the games folder: {asset_name}')
+                  if z.getinfo(asset_name).file_size != source.stat().st_size:
+                      raise SystemExit(f'::error::APK game file size mismatch: {asset_name}')
+                  copied += 1
+              if copied == 0:
+                  raise SystemExit('::error::The games folder is empty; refusing to publish an app-only APK.')
               shell = z.read('assets/shell.html').decode('utf-8')
               if 'AN.getGames' not in shell or 'games/index.json' not in shell:
                   raise SystemExit('::error::APK shell is missing the game-library sources')
               if 'function readMeta' not in shell or 'gigen-title' not in shell:
                   raise SystemExit('::error::APK shell is missing game-card metadata parsing')
-              print(f'APK contains {len(games)} indexed game(s), يوم من زمان 3D ({z.getinfo(required_game).file_size} bytes), microphone/vibration permissions, and the Android game bridge.')
+              print(f'APK contains {len(games)} indexed game(s) and all {copied} files from the games folder, including يوم من زمان 3D ({z.getinfo(required_game).file_size} bytes), microphone/vibration permissions, and the Android game bridge.')
           PY
           APK="app/build/outputs/apk/debug/app-debug.apk"
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           "$AAPT" dump permissions "$APK" | grep -q 'android.permission.VIBRATE'
           "$AAPT" dump permissions "$APK" | grep -q 'android.permission.RECORD_AUDIO'
           echo "APK manifest contains microphone and vibration permissions."
+
+      - name: Remove older APK artifacts so only the newest build remains downloadable
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const artifacts = await github.paginate(github.rest.actions.listArtifactsForRepo, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              per_page: 100
+            });
+            const oldBuilds = artifacts.filter(a => a.name.startsWith('Green-Light-APK-'));
+            for (const artifact of oldBuilds) {
+              await github.rest.actions.deleteArtifact({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                artifact_id: artifact.id
+              });
+              core.info('Deleted previous APK artifact: ' + artifact.name);
+            }
 
       - name: Upload Green Light APK
         uses: actions/upload-artifact@v4
