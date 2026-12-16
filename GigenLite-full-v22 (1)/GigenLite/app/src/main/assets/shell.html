@@ -1991,7 +1991,8 @@ function loadGames(){
     }
     games.forEach(applyMeta); refreshView();
     Promise.all(games.map(function(g){
-      return fetch(g.url).then(function(r){if(!r.ok)throw 0;return r.text();}).then(function(h){metaCache[g.id]=readMeta(h);g.html=h;}).catch(function(){});
+      var content=(AN&&AN.getGameHtml)?Promise.resolve(AN.getGameHtml(g.url)):fetch(g.url).then(function(r){if(!r.ok)throw 0;return r.text();});
+      return content.then(function(h){if(!h)throw 0;metaCache[g.id]=readMeta(h);g.html=h;}).catch(function(){});
     })).then(function(){ if(seq!==loadSeq)return; games.forEach(applyMeta); refreshView(); publish(); });
   };
   if(LAN) fetch('/api/library',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){ if(d.code){room=d.code;$('code').textContent=room;$('pill').style.display='';} done(d.games); }).catch(function(){toast('تعذّر جلب الألعاب من الجوال');});
