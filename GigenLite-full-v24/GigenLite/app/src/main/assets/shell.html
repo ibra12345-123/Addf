@@ -2001,8 +2001,10 @@ function loadGames(){
     })).then(function(){ if(seq!==loadSeq)return; games.forEach(applyMeta); refreshView(); publish(); });
   };
   if(LAN) fetch('/api/library',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){ if(d.code){room=d.code;$('code').textContent=room;$('pill').style.display='';} done(d.games); }).catch(function(){toast('تعذّر جلب الألعاب من الجوال');});
-  else if(AN&&AN.getGames){ try{done(JSON.parse(AN.getGames()));}catch(e){done([]);} }
-  else fetch('games/index.json').then(function(r){return r.json();}).then(done).catch(function(){done([]);});
+  var fromIndex=function(){fetch('games/index.json').then(function(r){if(!r.ok)throw new Error(r.status);return r.json();}).then(done).catch(function(){done([]);});};
+  if(AN&&AN.getGames){ try{done(JSON.parse(AN.getGames()));}catch(e){fromIndex();} }
+  else if(HW&&HW.getGames){ try{done(JSON.parse(HW.getGames()));}catch(e){fromIndex();} }
+  else fromIndex();
 }
 
 /* ---------- استضافة محلية (التطبيق): المتصفح يشغّل ويعالج، والجوال يرسل ضغطات فقط. بدون فيديو ---------- */
