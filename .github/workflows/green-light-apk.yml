@@ -59,6 +59,7 @@ jobs:
           test -s app/src/main/assets/shell.html
           test -s app/src/main/java/gigen/lite/web/GigenServer.java
           test -s app/src/main/java/gigen/lite/web/GigenWebBridge.java
+          grep -q 'String getGames()' app/src/main/java/gigen/lite/web/GigenWebBridge.java
           test -s app/src/main/java/gigen/lite/web/GigenRecordActivity.java
           test -s app/src/main/java/gigen/lite/web/GigenRecordService.java
 
@@ -195,6 +196,7 @@ jobs:
                       }
                   });
                   view.addJavascriptInterface(bridge, "GigenWeb");
+                  view.addJavascriptInterface(bridge, "Android"); // shell.html expects Android.getGames() for the bundled library
               }
 
               @Override
@@ -411,6 +413,13 @@ jobs:
               games = json.loads(z.read(index_name).decode('utf-8'))
               if not isinstance(games, list) or not games:
                   raise SystemExit('::error::APK contains an empty or invalid game index')
+              required_game = 'assets/games/yawm-zaman-3d.html'
+              if required_game not in names or z.getinfo(required_game).file_size < 100000:
+                  raise SystemExit('::error::The external game يوم من زمان 3D is not packaged as a full asset.')
+              manifest = z.read('AndroidManifest.xml').decode('utf-8', errors='ignore')
+              for permission in ('android.permission.VIBRATE', 'android.permission.RECORD_AUDIO'):
+                  if permission not in manifest:
+                      raise SystemExit(f'::error::APK manifest is missing {permission}')
               for game in games:
                   rel = PurePosixPath(str(game['url']))
                   asset_name = 'assets/' + str(rel)
@@ -421,7 +430,7 @@ jobs:
                   raise SystemExit('::error::APK shell is missing the game-library sources')
               if 'function readMeta' not in shell or 'gigen-title' not in shell:
                   raise SystemExit('::error::APK shell is missing game-card metadata parsing')
-              print(f'APK contains {len(games)} indexed game(s), all game files, and the fixed game loader.')
+              print(f'APK contains {len(games)} indexed game(s), يوم من زمان 3D ({z.getinfo(required_game).file_size} bytes), microphone/vibration permissions, and the Android game bridge.')
           PY
 
       - name: Upload Green Light APK
