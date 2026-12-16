@@ -124,18 +124,15 @@ jobs:
           cat > app/src/main/java/gigen/lite/MainActivity.java <<'EOF'
           package gigen.lite;
 
-          import android.Manifest;
           import android.app.Activity;
           import android.app.Presentation;
           import android.content.Context;
           import android.hardware.display.DisplayManager;
           import android.os.Bundle;
-          import android.content.pm.PackageManager;
           import android.view.Display;
           import android.view.WindowManager;
           import android.util.Log;
           import android.webkit.WebChromeClient;
-          import android.webkit.PermissionRequest;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
@@ -146,15 +143,13 @@ jobs:
               private GigenWebBridge bridge;
               private DisplayManager displayManager;
               private Presentation hdmiPresentation;
-              private static final int REQ_WEB_AUDIO = 4102;
-              private PermissionRequest pendingAudioRequest;
               private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
                   @Override public void onDisplayAdded(int displayId) { updateExternalDisplay(); }
                   @Override public void onDisplayChanged(int displayId) { updateExternalDisplay(); }
                   @Override public void onDisplayRemoved(int displayId) { updateExternalDisplay(); }
               };
 
-              private static void configureWebView(MainActivity activity, WebView view, GigenWebBridge bridge) {
+              private static void configureWebView(WebView view, GigenWebBridge bridge) {
                   WebSettings settings = view.getSettings();
                   settings.setJavaScriptEnabled(true);
                   settings.setDomStorageEnabled(true);
@@ -169,51 +164,9 @@ jobs:
                   settings.setLoadsImagesAutomatically(true);
                   settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
                   view.setWebViewClient(new WebViewClient());
-                  view.setWebChromeClient(new WebChromeClient() {
-                      @Override public void onPermissionRequest(PermissionRequest request) {
-                          activity.runOnUiThread(() -> {
-                              boolean wantsAudio = false;
-                              for (String resource : request.getResources()) {
-                                  if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) wantsAudio = true;
-                              }
-                              if (!wantsAudio || request.getOrigin() == null
-                                      || !("file".equals(request.getOrigin().getScheme())
-                                      || "https".equals(request.getOrigin().getScheme())
-                                      || "http".equals(request.getOrigin().getScheme()))) {
-                                  request.deny();
-                                  return;
-                              }
-                              if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                  request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
-                              } else if (activity.pendingAudioRequest == null) {
-                                  activity.pendingAudioRequest = request;
-                                  activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_WEB_AUDIO);
-                              } else {
-                                  request.deny();
-                              }
-                          });
-                      }
-                      @Override public void onPermissionRequestCanceled(PermissionRequest request) {
-                          if (activity.pendingAudioRequest == request) activity.pendingAudioRequest = null;
-                      }
-                  });
+                  view.setWebChromeClient(new WebChromeClient());
                   view.addJavascriptInterface(bridge, "GigenWeb");
-                  view.addJavascriptInterface(bridge, "Android"); // shell.html expects Android.getGames() for the bundled library
-              }
-
-              @Override
-              public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-                  super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-                  if (requestCode == REQ_WEB_AUDIO) {
-                      PermissionRequest request = pendingAudioRequest;
-                      pendingAudioRequest = null;
-                      if (request == null) return;
-                      if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                          request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
-                      } else {
-                          request.deny();
-                      }
-                  }
+                  view.addJavascriptInterface(bridge, "Android"); // shell.html uses the bundled game bridge
               }
 
               @Override
@@ -223,7 +176,7 @@ jobs:
 
                   bridge = new GigenWebBridge(this, "shell.html");
                   webView = new WebView(this);
-                  configureWebView(this, webView, bridge);
+                  configureWebView(webView, bridge);
                   setContentView(webView);
                   webView.loadUrl("file:///android_asset/shell.html");
 
@@ -262,7 +215,7 @@ jobs:
 
               private WebView createHdmiWebView(Context context) {
                   WebView screen = new WebView(context);
-                  configureWebView(this, screen, bridge);
+                  configureWebView(screen, bridge);
                   screen.loadUrl("file:///android_asset/shell.html?hdmi=1");
                   return screen;
               }
@@ -300,11 +253,9 @@ jobs:
           grep -q 'DISPLAY_CATEGORY_PRESENTATION' app/src/main/java/gigen/lite/MainActivity.java
           grep -q 'shell.html?hdmi=1' app/src/main/java/gigen/lite/MainActivity.java
           grep -q 'setAllowFileAccessFromFileURLs(true)' app/src/main/java/gigen/lite/MainActivity.java
-          grep -q 'PermissionRequest.RESOURCE_AUDIO_CAPTURE' app/src/main/java/gigen/lite/MainActivity.java
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-feature android:name="android.hardware.microphone" android:required="false" />
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.VIBRATE" />
               <uses-permission android:name="android.permission.RECORD_AUDIO" />
