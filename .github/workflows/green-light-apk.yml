@@ -152,7 +152,7 @@ jobs:
                   @Override public void onDisplayRemoved(int displayId) { updateExternalDisplay(); }
               };
 
-              private static void configureWebView(Activity activity, WebView view, GigenWebBridge bridge) {
+              private static void configureWebView(MainActivity activity, WebView view, GigenWebBridge bridge) {
                   WebSettings settings = view.getSettings();
                   settings.setJavaScriptEnabled(true);
                   settings.setDomStorageEnabled(true);
