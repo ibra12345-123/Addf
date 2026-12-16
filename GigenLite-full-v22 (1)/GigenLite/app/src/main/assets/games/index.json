@@ -1,1 +1,12 @@
-[{"id":"paddle","url":"games/paddle.html","category":"arcade"}]
+[
+  {
+    "id": "paddle",
+    "url": "games/paddle.html",
+    "category": "arcade"
+  },
+  {
+    "id": "yawm-zaman-3d",
+    "url": "games/yawm-zaman-3d.html",
+    "category": "simulation"
+  }
+]
