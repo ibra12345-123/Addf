@@ -91,6 +91,19 @@ public class GigenWebBridge {
         }
     }
 
+    /** يعيد فهرس الألعاب المضمّن؛ shell.html يستدعي Android.getGames() عند التشغيل داخل التطبيق. */
+    @JavascriptInterface
+    public String getGames() {
+        try (InputStream in = ctx.getAssets().open("games/index.json")) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+            return out.toString("UTF-8");
+        } catch (IOException e) {
+            return "[]";
+        }
+    }
+
     @JavascriptInterface
     public String start(String code) {
         synchronized (LOCK) {
