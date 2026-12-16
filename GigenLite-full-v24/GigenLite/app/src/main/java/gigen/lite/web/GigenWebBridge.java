@@ -104,6 +104,24 @@ public class GigenWebBridge {
         }
     }
 
+    /**
+     * يقرأ ملف اللعبة من assets مباشرة. لا تعتمد الواجهة على fetch(file://...) داخل WebView،
+     * لأن Android يمنع/يقيّد جلب الملفات النسبية من أصل file://.
+     */
+    @JavascriptInterface
+    public String getGame(String relativePath) {
+        if (relativePath == null || !relativePath.matches("games/[A-Za-z0-9._-]+\\.html")
+                || relativePath.contains("..")) return "";
+        try (InputStream in = ctx.getAssets().open(relativePath)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+            return out.toString("UTF-8");
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
     @JavascriptInterface
     public String start(String code) {
         synchronized (LOCK) {
