@@ -362,8 +362,10 @@ jobs:
                   if asset_name not in names or not z.getinfo(asset_name).file_size:
                       raise SystemExit(f'::error::APK is missing game asset: {asset_name}')
               shell = z.read('assets/shell.html').decode('utf-8')
-              if 'readGameAsset' not in shell:
-                  raise SystemExit('::error::APK shell is missing the Android asset-loading fix')
+              if 'AN.getGames' not in shell or 'games/index.json' not in shell:
+                  raise SystemExit('::error::APK shell is missing the game-library sources')
+              if 'function readMeta' not in shell or 'gigen-title' not in shell:
+                  raise SystemExit('::error::APK shell is missing game-card metadata parsing')
               print(f'APK contains {len(games)} indexed game(s), all game files, and the fixed game loader.')
           PY
 
