@@ -64,7 +64,7 @@ jobs:
               sys.exit("::error::الملف المطلوب يجب أن يكون HTML.")
 
           repo = Path.cwd()
-          assets = repo / "GigenLite-full-v21/GigenLite/app/src/main/assets"
+          assets = repo / "GigenLite-full-v22/GigenLite/app/src/main/assets"
           target_dir = assets / "games"
           target = target_dir / raw
           if not assets.is_dir():
