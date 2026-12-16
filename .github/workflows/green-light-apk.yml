@@ -152,6 +152,8 @@ jobs:
                   settings.setDomStorageEnabled(true);
                   settings.setDatabaseEnabled(true);
                   settings.setAllowFileAccess(true);
+                  // The library and game HTML are bundled file:// assets; allow the shell to fetch sibling assets.
+                  settings.setAllowFileAccessFromFileURLs(true);
                   settings.setAllowContentAccess(true);
                   settings.setMediaPlaybackRequiresUserGesture(false);
                   settings.setJavaScriptCanOpenWindowsAutomatically(true);
@@ -246,6 +248,7 @@ jobs:
           grep -q 'new Presentation(this, target)' app/src/main/java/gigen/lite/MainActivity.java
           grep -q 'DISPLAY_CATEGORY_PRESENTATION' app/src/main/java/gigen/lite/MainActivity.java
           grep -q 'shell.html?hdmi=1' app/src/main/java/gigen/lite/MainActivity.java
+          grep -q 'setAllowFileAccessFromFileURLs(true)' app/src/main/java/gigen/lite/MainActivity.java
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
