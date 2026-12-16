@@ -1872,7 +1872,7 @@ function launch(g){
   playT0=Date.now(); lastG={id:g.id,title:g.title}; try{localStorage.setItem('gl-last',JSON.stringify(lastG));}catch(e){}
   mode='play'; document.body.classList.add('playing'); $('loading').style.display='flex'; $('loading').textContent='جاري تحميل '+g.title+'…';
   current=g; gains=[];
-  fetch(g.url).then(function(r){if(!r.ok)throw new Error(r.status);return r.text();}).then(function(html){
+  Promise.resolve().then(function(){ if(AN&&AN.getGameHtml){var bundled=AN.getGameHtml(g.url);if(!bundled)throw new Error('تعذّر قراءة ملف اللعبة من APK');return bundled;} return fetch(g.url).then(function(r){if(!r.ok)throw new Error(r.status);return r.text();}); }).then(function(html){
     if(mode!=='play')return;
     splitSup=/name=["']gigen-split["']/i.test(html);
     if(!LAN){ metaCache[g.id]=readMeta(html); applyMeta(g); if(isLocked(g)){ exitGame(); refreshView(); askUnlock(g); return; } }
