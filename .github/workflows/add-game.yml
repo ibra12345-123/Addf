@@ -64,7 +64,7 @@ jobs:
               sys.exit("::error::الملف المطلوب يجب أن يكون HTML.")
 
           repo = Path.cwd()
-          assets = repo / "GigenLite-full-v22 (1)/GigenLite/app/src/main/assets"
+          assets = repo / "GigenLite-full-v24/GigenLite/app/src/main/assets"
           target_dir = assets / "games"
           target = target_dir / raw
           if not assets.is_dir():
@@ -134,7 +134,7 @@ jobs:
                   if self.in_title:
                       self.title.append(data.strip())
 
-          assets = Path("GigenLite-full-v22 (1)/GigenLite/app/src/main/assets")
+          assets = Path("GigenLite-full-v24/GigenLite/app/src/main/assets")
           games_dir = assets / "games"
           filename = os.environ["GAME_FILE"].strip()
           category_ar = os.environ["CATEGORY_AR"].strip()
@@ -161,9 +161,11 @@ jobs:
               sys.exit(f"::error::تعذر قراءة بيانات اللعبة: {e}")
           meta = parser.meta
           title = meta.get("gigen-title") or meta.get("og:title") or " ".join(parser.title).strip() or Path(filename).stem
-          desc = meta.get("gigen-desc") or meta.get("gl:desc") or meta.get("description") or ""
+          desc = meta.get("gigen-desc") or meta.get("gl:desc") or meta.get("description") or "لعبة HTML مضافة إلى مكتبة جيرين لايت."
           genre = meta.get("gigen-genre") or meta.get("gl:genre") or ""
           players = meta.get("gigen-players") or meta.get("gl:players") or ""
+          color = meta.get("gigen-color") or meta.get("gl:color") or ""
+          cover = meta.get("gigen-cover") or ""
 
           stem = Path(filename).stem
           slug = re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-")
@@ -183,7 +185,8 @@ jobs:
               entries = []
 
           entry = {"id": slug, "url": "games/" + filename, "category": category,
-                   "title": title, "desc": desc, "genre": genre, "players": players}
+                   "title": title, "desc": desc, "genre": genre, "players": players,
+                   "color": color, "cover": cover}
           found = False
           for old in entries:
               if isinstance(old, dict) and (old.get("id") == slug or old.get("url") == entry["url"]):
@@ -202,7 +205,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- "GigenLite-full-v22 (1)/GigenLite/app/src/main/assets/games"
+          git add -- "GigenLite-full-v24/GigenLite/app/src/main/assets/games"
           if git diff --cached --quiet; then
             echo "لا توجد تغييرات جديدة؛ البطاقة والملف مسجلان بالفعل."
           else
