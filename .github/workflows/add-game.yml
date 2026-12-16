@@ -64,7 +64,7 @@ jobs:
               sys.exit("::error::الملف المطلوب يجب أن يكون HTML.")
 
           repo = Path.cwd()
-          assets = repo / "GigenLite-full-v22/GigenLite/app/src/main/assets"
+          assets = repo / "GigenLite-full-v22 (1)/GigenLite/app/src/main/assets"
           target_dir = assets / "games"
           target = target_dir / raw
           if not assets.is_dir():
@@ -134,7 +134,7 @@ jobs:
                   if self.in_title:
                       self.title.append(data.strip())
 
-          assets = Path("GigenLite-full-v21/GigenLite/app/src/main/assets")
+          assets = Path("GigenLite-full-v22 (1)/GigenLite/app/src/main/assets")
           games_dir = assets / "games"
           filename = os.environ["GAME_FILE"].strip()
           category_ar = os.environ["CATEGORY_AR"].strip()
@@ -202,7 +202,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- "GigenLite-full-v21/GigenLite/app/src/main/assets/games"
+          git add -- "GigenLite-full-v22 (1)/GigenLite/app/src/main/assets/games"
           if git diff --cached --quiet; then
             echo "لا توجد تغييرات جديدة؛ البطاقة والملف مسجلان بالفعل."
           else
