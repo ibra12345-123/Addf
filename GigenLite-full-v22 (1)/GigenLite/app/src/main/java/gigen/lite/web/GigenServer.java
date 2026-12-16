@@ -59,7 +59,7 @@ public class GigenServer {
             try {
                 ServerSocket s = new ServerSocket();
                 s.setReuseAddress(true);
-                s.bind(wantLan ? new InetSocketAddress(p) : new InetSocketAddress(InetAddress.getLoopbackAddress(), p));
+                s.bind(wantLan ? new InetSocketAddress(p) : new InetSocketAddress(InetAddress.getByName("127.0.0.1"), p));
                 server = s;
             } catch (IOException e) { last = e; }
         }
