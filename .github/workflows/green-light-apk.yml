@@ -129,6 +129,8 @@ jobs:
           import android.hardware.display.DisplayManager;
           import android.os.Bundle;
           import android.view.Display;
+          import android.view.View;
+          import android.view.ViewGroup;
           import android.view.WindowManager;
           import android.util.Log;
           import android.webkit.WebChromeClient;
@@ -139,6 +141,7 @@ jobs:
 
           public class MainActivity extends Activity {
               private WebView webView;
+              private WebView hdmiWebView;
               private GigenWebBridge bridge;
               private DisplayManager displayManager;
               private Presentation hdmiPresentation;
@@ -148,7 +151,7 @@ jobs:
                   @Override public void onDisplayRemoved(int displayId) { updateExternalDisplay(); }
               };
 
-              private static void configureWebView(WebView view, GigenWebBridge bridge) {
+              private void configureWebView(WebView view, GigenWebBridge bridge) {
                   WebSettings settings = view.getSettings();
                   settings.setJavaScriptEnabled(true);
                   settings.setDomStorageEnabled(true);
@@ -162,8 +165,21 @@ jobs:
                   settings.setSupportMultipleWindows(false);
                   settings.setLoadsImagesAutomatically(true);
                   settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
-                  view.setWebViewClient(new WebViewClient());
-                  view.setWebChromeClient(new WebChromeClient());
+                  // Keep both displays on the hardware compositor; never force software drawing.
+                  view.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                  view.setWebViewClient(new WebViewClient() {
+                      @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                          Log.e("GreenLightHDMI", "WebView renderer gone; crashed=" + detail.didCrash());
+                          runOnUiThread(() -> recoverWebView(view));
+                          return true;
+                      }
+                  });
+                  view.setWebChromeClient(new WebChromeClient() {
+                      @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage message) {
+                          Log.d("GreenLightWeb", message.message() + " @" + message.sourceId() + ":" + message.lineNumber());
+                          return true;
+                      }
+                  });
                   view.addJavascriptInterface(bridge, "GigenWeb");
                   view.addJavascriptInterface(bridge, "Android"); // shell.html uses the bundled game bridge
               }
@@ -199,9 +215,11 @@ jobs:
                   closeHdmiPresentation();
                   try {
                       hdmiPresentation = new Presentation(this, target);
-                      hdmiPresentation.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                      hdmiPresentation.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                              | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
                       // A Presentation has its own display-specific Context and metrics.
-                      hdmiPresentation.setContentView(createHdmiWebView(hdmiPresentation.getContext()));
+                      hdmiWebView = createHdmiWebView(hdmiPresentation.getContext());
+                      hdmiPresentation.setContentView(hdmiWebView);
                       hdmiPresentation.setOnDismissListener(dialog -> {
                           if (hdmiPresentation != null && !hdmiPresentation.isShowing()) hdmiPresentation = null;
                       });
@@ -214,15 +232,44 @@ jobs:
 
               private WebView createHdmiWebView(Context context) {
                   WebView screen = new WebView(context);
+                  screen.setBackgroundColor(android.graphics.Color.BLACK);
                   configureWebView(screen, bridge);
                   screen.loadUrl("file:///android_asset/shell.html?hdmi=1");
                   return screen;
               }
 
               private void closeHdmiPresentation() {
-                  if (hdmiPresentation == null) return;
-                  try { hdmiPresentation.dismiss(); } catch (Exception ignored) {}
-                  hdmiPresentation = null;
+                  if (hdmiPresentation != null) {
+                      try { hdmiPresentation.dismiss(); } catch (Exception ignored) {}
+                      hdmiPresentation = null;
+                  }
+                  if (hdmiWebView != null) {
+                      try { hdmiWebView.stopLoading(); hdmiWebView.removeJavascriptInterface("GigenWeb"); hdmiWebView.removeJavascriptInterface("Android"); hdmiWebView.destroy(); } catch (Exception ignored) {}
+                      hdmiWebView = null;
+                  }
+              }
+
+              private void recoverWebView(WebView failed) {
+                  if (failed == hdmiWebView) {
+                      closeHdmiPresentation();
+                      updateExternalDisplay();
+                      return;
+                  }
+                  if (failed == webView) {
+                      try { if (webView.getParent() instanceof ViewGroup) ((ViewGroup) webView.getParent()).removeView(webView); } catch (Exception ignored) {}
+                      try { webView.destroy(); } catch (Exception ignored) {}
+                      webView = new WebView(this);
+                      configureWebView(webView, bridge);
+                      setContentView(webView);
+                      webView.loadUrl("file:///android_asset/shell.html");
+                  }
+              }
+
+              @Override protected void onResume() {
+                  super.onResume();
+                  if (webView != null) webView.onResume();
+                  if (hdmiWebView != null) hdmiWebView.onResume();
+                  if (webView != null) webView.resumeTimers();
               }
 
               @Override
