@@ -345,8 +345,26 @@ jobs:
           set -euo pipefail
           test -s app/src/main/assets/games/index.json
           test -s app/src/main/assets/games/yawm-zaman-3d.html
-          grep -q 'android.permission.VIBRATE' app/src/main/AndroidManifest.xml
-          grep -q 'android.permission.RECORD_AUDIO' app/src/main/AndroidManifest.xml
+          # Audit every Android permission used by the current V24 implementation.
+          for permission in \
+            android.permission.INTERNET \
+            android.permission.VIBRATE \
+            android.permission.RECORD_AUDIO \
+            android.permission.FOREGROUND_SERVICE \
+            android.permission.FOREGROUND_SERVICE_MICROPHONE
+          do
+            grep -q "android:name=\"$permission\"" app/src/main/AndroidManifest.xml || {
+              echo "::error::Required Android permission is missing: $permission"
+              exit 1
+            }
+          done
+          grep -q 'android:foregroundServiceType="microphone"' app/src/main/AndroidManifest.xml || {
+            echo "::error::Microphone foreground-service type is missing."
+            exit 1
+          }
+          grep -q 'requestPermissions(new String\[\]{Manifest.permission.RECORD_AUDIO}' app/src/main/java/gigen/lite/web/GigenRecordActivity.java
+          grep -q 'FOREGROUND_SERVICE_TYPE_MICROPHONE' app/src/main/java/gigen/lite/web/GigenRecordService.java
+          echo "Android permission audit passed: internet, vibration, microphone and foreground-service declarations."
           python3 - <<'PY'
           import json
           from pathlib import Path, PurePosixPath
@@ -444,9 +462,20 @@ jobs:
           PY
           APK="app/build/outputs/apk/debug/app-debug.apk"
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
-          "$AAPT" dump permissions "$APK" | grep -q 'android.permission.VIBRATE'
-          "$AAPT" dump permissions "$APK" | grep -q 'android.permission.RECORD_AUDIO'
-          echo "APK manifest contains microphone and vibration permissions."
+          PERMISSIONS="$("$AAPT" dump permissions "$APK")"
+          for permission in \
+            android.permission.INTERNET \
+            android.permission.VIBRATE \
+            android.permission.RECORD_AUDIO \
+            android.permission.FOREGROUND_SERVICE \
+            android.permission.FOREGROUND_SERVICE_MICROPHONE
+          do
+            echo "$PERMISSIONS" | grep -q "$permission" || {
+              echo "::error::Built APK is missing required permission: $permission"
+              exit 1
+            }
+          done
+          echo "Built APK manifest verified: INTERNET, VIBRATE, RECORD_AUDIO, FOREGROUND_SERVICE, FOREGROUND_SERVICE_MICROPHONE."
 
       - name: Upload Green Light APK
         uses: actions/upload-artifact@v4
