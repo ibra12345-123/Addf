@@ -1878,7 +1878,12 @@ function launch(g){
   playT0=Date.now(); lastG={id:g.id,title:g.title}; try{localStorage.setItem('gl-last',JSON.stringify(lastG));}catch(e){}
   mode='play'; document.body.classList.add('playing'); $('loading').style.display='flex'; $('loading').textContent='جاري تحميل '+g.title+'…';
   current=g; gains=[];
-  fetch(g.url).then(function(r){if(!r.ok)throw new Error(r.status);return r.text();}).then(function(html){
+  (function(){
+    if(!LAN&&HW&&HW.getGame){
+      return Promise.resolve().then(function(){var h=HW.getGame(g.url);if(!h)throw new Error('تعذّر قراءة ملف اللعبة من assets: '+g.url);return h;});
+    }
+    return fetch(g.url).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status+' عند فتح '+g.url);return r.text();});
+  })().then(function(html){
     if(mode!=='play')return;
     splitSup=/name=["']gigen-split["']/i.test(html);
     if(!LAN){ metaCache[g.id]=readMeta(html); applyMeta(g); if(isLocked(g)){ exitGame(); refreshView(); askUnlock(g); return; } }
@@ -1997,7 +2002,10 @@ function loadGames(){
     }
     games.forEach(applyMeta); refreshView();
     Promise.all(games.map(function(g){
-      return fetch(g.url).then(function(r){if(!r.ok)throw 0;return r.text();}).then(function(h){metaCache[g.id]=readMeta(h);g.html=h;}).catch(function(){});
+      return (function(){
+        if(!LAN&&HW&&HW.getGame){return Promise.resolve().then(function(){var h=HW.getGame(g.url);if(!h)throw new Error('missing game asset');return h;});}
+        return fetch(g.url).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();});
+      })().then(function(h){metaCache[g.id]=readMeta(h);g.html=h;}).catch(function(){});
     })).then(function(){ if(seq!==loadSeq)return; games.forEach(applyMeta); refreshView(); publish(); });
   };
   if(LAN) fetch('/api/library',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){ if(d.code){room=d.code;$('code').textContent=room;$('pill').style.display='';} done(d.games); }).catch(function(){toast('تعذّر جلب الألعاب من الجوال');});
