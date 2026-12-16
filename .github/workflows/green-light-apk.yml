@@ -152,7 +152,7 @@ jobs:
                   @Override public void onDisplayRemoved(int displayId) { updateExternalDisplay(); }
               };
 
-              private static void configureWebView(WebView view, GigenWebBridge bridge) {
+              private static void configureWebView(Activity activity, WebView view, GigenWebBridge bridge) {
                   WebSettings settings = view.getSettings();
                   settings.setJavaScriptEnabled(true);
                   settings.setDomStorageEnabled(true);
@@ -169,7 +169,7 @@ jobs:
                   view.setWebViewClient(new WebViewClient());
                   view.setWebChromeClient(new WebChromeClient() {
                       @Override public void onPermissionRequest(PermissionRequest request) {
-                          runOnUiThread(() -> {
+                          activity.runOnUiThread(() -> {
                               boolean wantsAudio = false;
                               for (String resource : request.getResources()) {
                                   if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) wantsAudio = true;
@@ -181,18 +181,18 @@ jobs:
                                   request.deny();
                                   return;
                               }
-                              if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                              if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                                   request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
-                              } else if (pendingAudioRequest == null) {
-                                  pendingAudioRequest = request;
-                                  requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_WEB_AUDIO);
+                              } else if (activity.pendingAudioRequest == null) {
+                                  activity.pendingAudioRequest = request;
+                                  activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_WEB_AUDIO);
                               } else {
                                   request.deny();
                               }
                           });
                       }
                       @Override public void onPermissionRequestCanceled(PermissionRequest request) {
-                          if (pendingAudioRequest == request) pendingAudioRequest = null;
+                          if (activity.pendingAudioRequest == request) activity.pendingAudioRequest = null;
                       }
                   });
                   view.addJavascriptInterface(bridge, "GigenWeb");
@@ -221,7 +221,7 @@ jobs:
 
                   bridge = new GigenWebBridge(this, "shell.html");
                   webView = new WebView(this);
-                  configureWebView(webView, bridge);
+                  configureWebView(this, webView, bridge);
                   setContentView(webView);
                   webView.loadUrl("file:///android_asset/shell.html");
 
@@ -260,7 +260,7 @@ jobs:
 
               private WebView createHdmiWebView(Context context) {
                   WebView screen = new WebView(context);
-                  configureWebView(screen, bridge);
+                  configureWebView(this, screen, bridge);
                   screen.loadUrl("file:///android_asset/shell.html?hdmi=1");
                   return screen;
               }
