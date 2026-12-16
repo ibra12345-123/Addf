@@ -141,6 +141,17 @@ public class GigenWebBridge {
     }
 
     @JavascriptInterface public void stop() { synchronized (LOCK) { if (server != null) { server.stop(); server = null; } } }
+    /** قائمة الألعاب المضمّنة في APK؛ تستدعيها واجهة المكتبة عبر window.Android.getGames(). */
+    @JavascriptInterface public String getGames() {
+        try (InputStream in = ctx.getAssets().open("games/index.json");
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            for (int n; (n = in.read(buffer)) > 0;) out.write(buffer, 0, n);
+            return out.toString("UTF-8");
+        } catch (Exception e) {
+            return "[]";
+        }
+    }
     @JavascriptInterface public void putGame(String id, String html) { synchronized (LOCK) { if (server != null) server.putGame(id, html); } }
     /** يسجّل ملف خارجي (فيديو/صوت/صورة) بصيغة base64 ليصير متاح على http://.../asset/<id> بدعم Range */
     @JavascriptInterface public void putAssetBase64(String id, String base64, String mime) {
