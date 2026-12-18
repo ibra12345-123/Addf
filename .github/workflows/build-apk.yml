@@ -436,7 +436,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gradle --no-daemon --gradle-user-home "$RUNNER_TEMP/green-light-gradle-home" --no-build-cache --rerun-tasks --stacktrace clean assembleDebug
+          gradle --no-daemon --no-build-cache --rerun-tasks --stacktrace clean assembleDebug
 
       - name: Verify APK output
         working-directory: GigenLite-full-v29/GigenLite
