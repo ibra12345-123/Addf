@@ -337,6 +337,34 @@ jobs:
           </manifest>
           EOF
 
+          # Android's asset packaging drops this Arabic-named HTML entry on this build.
+          # Give Arabic-named game files stable ASCII asset names and update only the
+          # bundled index URLs; game contents and visible titles remain unchanged.
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path('app/src/main/assets/games')
+          index = root / 'index.json'
+          games = json.loads(index.read_text(encoding='utf-8'))
+          aliases = {
+              'games/يوم من زمان 3D (4).html': 'games/day-from-the-past-3d.html',
+              'games/حامي السماء (6).html': 'games/sky-defender-6.html',
+          }
+          for old_url, new_url in aliases.items():
+              old = root / Path(old_url).name
+              new = root / Path(new_url).name
+              if old.exists():
+                  old.replace(new)
+              if any(game.get('url') == old_url for game in games):
+                  if not new.is_file() or new.stat().st_size == 0:
+                      raise SystemExit(f'::error::Cannot stage game asset alias: {new}')
+                  for game in games:
+                      if game.get('url') == old_url:
+                          game['url'] = new_url
+          index.write_text(json.dumps(games, ensure_ascii=False, indent=2) + '\\n', encoding='utf-8')
+          print('Prepared ASCII-safe APK asset filenames; game HTML contents are unchanged.')
+          PY
+
 
       - name: Verify the current game library is included
         working-directory: GigenLite-full-v29/GigenLite
