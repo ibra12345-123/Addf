@@ -392,6 +392,10 @@ jobs:
           }
           grep -q 'requestPermissions(new String\[\]{Manifest.permission.RECORD_AUDIO}' app/src/main/java/gigen/lite/web/GigenRecordActivity.java
           grep -q 'FOREGROUND_SERVICE_TYPE_MICROPHONE' app/src/main/java/gigen/lite/web/GigenRecordService.java
+          grep -q 'public String getGames()' app/src/main/java/gigen/lite/web/GigenWebBridge.java
+          grep -q 'public String getGameHtml(String relativePath)' app/src/main/java/gigen/lite/web/GigenWebBridge.java
+          grep -q 'AN.getGameHtml(g.url)' app/src/main/assets/shell.html
+          grep -q 'gf().srcdoc=inject(html,g.url)' app/src/main/assets/shell.html
           echo "Android permission audit passed: internet, vibration, microphone and foreground-service declarations."
           python3 - <<'PY'
           import json
