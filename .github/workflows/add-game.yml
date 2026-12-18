@@ -1,17 +1,25 @@
-name: إضافة لعبة إلى Green Light
+name: إضافة لعبة إلى جيرين لايت
+
+# تشغيل يدوي فقط: Actions → إضافة لعبة إلى جيرين لايت → Run workflow.
+# شرط أساسي: ترفع ملف اللعبة (HTML واحد، غير مضغوط) بنفسك أولاً داخل مجلد الألعاب
+# (المسار بالأسفل)، وبعدها تشغّل هذا السير. هذا السير ما يفك أي ضغط ولا يتعامل مع أي أرشيف.
 
 on:
   workflow_dispatch:
     inputs:
       game_file:
-        description: "اسم ملف HTML بالضبط (مثال: milezero_full (1).html) — يبحث عنه في المستودع كله"
+        description: 'اسم ملف اللعبة بالضبط (مثال: space-race.html)'
+        required: true
+        type: string
+      game_title:
+        description: 'اسم اللعبة (يُكتب كما هو، للتوثيق فقط)'
         required: true
         type: string
       category:
-        description: "تصنيف البطاقة"
+        description: 'قسم اللعبة'
         required: true
         type: choice
-        default: مغامرة
+        default: أخرى
         options:
           - مغامرة
           - سباق
@@ -35,180 +43,110 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: green-light-add-game
-  cancel-in-progress: false
-
 jobs:
   add-game:
     runs-on: ubuntu-latest
     steps:
-      - name: جلب ملفات Green Light
+      - name: جلب المستودع
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref_name }}
 
-      - name: البحث عن ملف اللعبة بالاسم المطابق ونقله لمجلد الألعاب الصحيح
-        id: locate
+      - name: تسجيل اللعبة في games/index.json
         env:
           GAME_FILE: ${{ inputs.game_file }}
-        run: |
-          python3 - <<'PY'
-          import os, shutil, sys
-          from pathlib import Path
-
-          raw = os.environ["GAME_FILE"].strip()
-          if not raw or raw in {".", ".."} or "/" in raw or "\\" in raw:
-              sys.exit("::error::اكتب اسم الملف فقط بدون مسارات.")
-          if not raw.lower().endswith(".html"):
-              sys.exit("::error::الملف المطلوب يجب أن يكون HTML.")
-
-          repo = Path.cwd()
-          assets = repo / "GigenLite-full-v24/GigenLite/app/src/main/assets"
-          target_dir = assets / "games"
-          target = target_dir / raw
-          if not assets.is_dir():
-              sys.exit(f"::error::لم أجد مجلد واجهة Green Light: {assets.relative_to(repo)}")
-          target_dir.mkdir(parents=True, exist_ok=True)
-
-          # إذا كانت النسخة موجودة بالفعل في المسار الذي تقرأ منه الواجهة، نعتمدها.
-          if target.is_file():
-              source = target
-          else:
-              ignored = {".git", ".gradle", ".idea", "build", "node_modules"}
-              matches = []
-              for root, dirs, files in os.walk(repo):
-                  dirs[:] = [d for d in dirs if d not in ignored]
-                  if raw in files:
-                      matches.append(Path(root) / raw)
-
-              if not matches:
-                  sys.exit(f"::error::لم أجد الملف بالاسم المطابق '{raw}' في أي مكان داخل المستودع.")
-              if len(matches) > 1:
-                  found = "\n".join(str(p.relative_to(repo)) for p in matches)
-                  sys.exit("::error::وجدت أكثر من نسخة بالاسم نفسه؛ لم أختر نسخة عشوائية:\n" + found)
-              source = matches[0]
-              shutil.copy2(source, target)
-
-          if not target.is_file() or target.stat().st_size == 0:
-              sys.exit("::error::ملف اللعبة غير موجود في مجلد الألعاب أو حجمه صفر.")
-
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write(f"target={target.relative_to(repo).as_posix()}\n")
-              out.write(f"filename={raw}\n")
-          print(f"✔ تم العثور على الملف: {source.relative_to(repo)}")
-          print(f"✔ مسار التشغيل المعتمد: {target.relative_to(repo)}")
-          print("✔ لم يتم تعديل محتوى ملف اللعبة.")
-
-          PY
-
-      - name: إنشاء بطاقة اللعبة في فهرس الواجهة
-        env:
-          GAME_FILE: ${{ inputs.game_file }}
-          CATEGORY_AR: ${{ inputs.category }}
+          GAME_TITLE: ${{ inputs.game_title }}
+          CATEGORY: ${{ inputs.category }}
         run: |
           python3 - <<'PY'
           import json, os, re, sys
-          from pathlib import Path
-          from html.parser import HTMLParser
 
-          class GameMeta(HTMLParser):
-              def __init__(self):
-                  super().__init__()
-                  self.meta = {}
-                  self.in_title = False
-                  self.title = []
-              def handle_starttag(self, tag, attrs):
-                  attrs = dict(attrs)
-                  if tag.lower() == "title":
-                      self.in_title = True
-                  if tag.lower() == "meta":
-                      key = (attrs.get("name") or attrs.get("property") or "").strip().lower()
-                      value = (attrs.get("content") or "").strip()
-                      if key and value:
-                          self.meta[key] = value
-              def handle_endtag(self, tag):
-                  if tag.lower() == "title":
-                      self.in_title = False
-              def handle_data(self, data):
-                  if self.in_title:
-                      self.title.append(data.strip())
+          # المسار بالضبط كما هو مؤكد بمستودعك (مجلد مضاعف: اسم الحزمة ثم GigenLite)
+          games_dir = "GigenLite-full-v21/GigenLite/app/src/main/assets/games"
+          index_path = os.path.join(games_dir, "index.json")
 
-          assets = Path("GigenLite-full-v24/GigenLite/app/src/main/assets")
-          games_dir = assets / "games"
-          filename = os.environ["GAME_FILE"].strip()
-          category_ar = os.environ["CATEGORY_AR"].strip()
-          categories = {
-              "مغامرة":"adventure", "سباق":"racing", "سيارات":"cars",
-              "أكشن":"action", "قتال":"fighting", "تصويب":"shooting",
-              "رياضة":"sports", "كرة قدم":"football", "ألغاز":"puzzle",
-              "ذكاء":"brain", "استراتيجية":"strategy", "محاكاة":"simulation",
-              "رعب":"horror", "أطفال":"kids", "تعليمية":"education",
-              "أركيد":"arcade", "ورق ولوحية":"board", "أخرى":"other"
+          raw_file = os.environ["GAME_FILE"].strip()
+          title = os.environ["GAME_TITLE"].strip()
+          category_ar = os.environ["CATEGORY"].strip()
+
+          # خريطة الاسم العربي -> المعرّف المستخدم داخل shell.html (قائمة CATS)
+          CAT_MAP = {
+              "مغامرة": "adventure", "سباق": "racing", "سيارات": "cars",
+              "أكشن": "action", "قتال": "fighting", "تصويب": "shooting",
+              "رياضة": "sports", "كرة قدم": "football", "ألغاز": "puzzle",
+              "ذكاء": "brain", "استراتيجية": "strategy", "محاكاة": "simulation",
+              "رعب": "horror", "أطفال": "kids", "تعليمية": "education",
+              "أركيد": "arcade", "ورق ولوحية": "board", "أخرى": "other",
           }
-          category = categories.get(category_ar)
+          category = CAT_MAP.get(category_ar)
           if not category:
-              sys.exit(f"::error::تصنيف غير معروف: {category_ar}")
+              sys.exit(f"✗ قسم غير معروف: {category_ar}")
 
-          game_path = games_dir / filename
-          if not game_path.is_file():
-              sys.exit(f"::error::ملف اللعبة غير موجود في المسار النهائي: {game_path}")
+          if not title:
+              sys.exit("✗ لازم تكتب اسم اللعبة.")
 
-          parser = GameMeta()
-          try:
-              parser.feed(game_path.read_text(encoding="utf-8", errors="replace"))
-          except Exception as e:
-              sys.exit(f"::error::تعذر قراءة بيانات اللعبة: {e}")
-          meta = parser.meta
-          title = meta.get("gigen-title") or meta.get("og:title") or " ".join(parser.title).strip() or Path(filename).stem
-          desc = meta.get("gigen-desc") or meta.get("gl:desc") or meta.get("description") or "لعبة HTML مضافة إلى مكتبة جيرين لايت."
-          genre = meta.get("gigen-genre") or meta.get("gl:genre") or ""
-          players = meta.get("gigen-players") or meta.get("gl:players") or ""
-          color = meta.get("gigen-color") or meta.get("gl:color") or ""
-          cover = meta.get("gigen-cover") or ""
+          # اسم الملف بدون أي مسارات، ومنع الخروج عن المجلد
+          file_name = raw_file.replace("\\", "/")
+          if file_name.startswith("games/"):
+              file_name = file_name[len("games/"):]
+          if "/" in file_name or ".." in file_name:
+              sys.exit(f"✗ اسم الملف لازم يكون اسم ملف فقط بدون مسارات: {raw_file}")
+          if not file_name.lower().endswith(".html"):
+              sys.exit(f"✗ ملف اللعبة لازم يكون .html: {raw_file}")
 
-          stem = Path(filename).stem
-          slug = re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-")
-          if not slug:
-              import hashlib
-              slug = "game-" + hashlib.sha256(filename.encode("utf-8")).hexdigest()[:12]
+          game_path = os.path.join(games_dir, file_name)
+          if not os.path.isfile(game_path):
+              sys.exit(
+                  "✗ ما لقيت الملف: " + game_path + "\n"
+                  "ارفع ملف اللعبة أولاً (بدون ضغط) لنفس هذا المسار بالضبط، ثم شغّل السير من جديد."
+              )
 
-          index_path = games_dir / "index.json"
-          if index_path.exists():
-              try:
-                  entries = json.loads(index_path.read_text(encoding="utf-8"))
-              except Exception as e:
-                  sys.exit(f"::error::ملف index.json غير صالح: {e}")
+          # المعرّف (id) مبني من اسم الملف: إنجليزي، بدون مسافات
+          stem = file_name[:-len(".html")]
+          game_id = re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-")
+          if not game_id:
+              sys.exit(
+                  "✗ ما قدرت أستخرج معرّف (id) صالح من اسم الملف: " + file_name + "\n"
+                  "سمّ ملف اللعبة بحروف/أرقام إنجليزية (مثل space-race.html) وأعد المحاولة."
+              )
+
+          os.makedirs(games_dir, exist_ok=True)
+          if os.path.isfile(index_path):
+              with open(index_path, "r", encoding="utf-8") as f:
+                  try:
+                      entries = json.load(f)
+                  except json.JSONDecodeError:
+                      sys.exit(f"✗ {index_path} موجود لكنه ليس JSON صالح — صلّحه يدوياً أولاً.")
               if not isinstance(entries, list):
-                  sys.exit("::error::صيغة games/index.json يجب أن تكون قائمة [].")
+                  sys.exit(f"✗ {index_path} لازم يكون مصفوفة JSON [].")
           else:
               entries = []
 
-          entry = {"id": slug, "url": "games/" + filename, "category": category,
-                   "title": title, "desc": desc, "genre": genre, "players": players,
-                   "color": color, "cover": cover}
-          found = False
-          for old in entries:
-              if isinstance(old, dict) and (old.get("id") == slug or old.get("url") == entry["url"]):
-                  old.update(entry)
-                  found = True
-                  break
-          if not found:
-              entries.append(entry)
+          entry = {"id": game_id, "title": title, "url": f"games/{file_name}", "category": category}
 
-          index_path.write_text(json.dumps(entries, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-          print(f"✔ بطاقة اللعبة جاهزة: {title} — {category_ar}")
-          print(f"✔ الوصف: {'موجود' if desc else 'غير موجود في ملف اللعبة'} | النوع: {genre or 'غير محدد'} | اللاعبون: {players or 'غير محدد'}")
+          existing = next((e for e in entries if e.get("id") == game_id), None)
+          if existing:
+              existing.update(entry)
+              action = "تحديث"
+          else:
+              entries.append(entry)
+              action = "إضافة"
+
+          with open(index_path, "w", encoding="utf-8") as f:
+              json.dump(entries, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+
+          print(f"✓ {action} اللعبة: id={game_id}  title={title}  url=games/{file_name}  category={category} ({category_ar})")
           PY
 
-      - name: حفظ البطاقة والملف في المستودع
+      - name: حفظ التعديل (commit + push)
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- "GigenLite-full-v24/GigenLite/app/src/main/assets/games"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add "GigenLite-full-v21/GigenLite/app/src/main/assets/games/index.json"
           if git diff --cached --quiet; then
-            echo "لا توجد تغييرات جديدة؛ البطاقة والملف مسجلان بالفعل."
+            echo "لا يوجد تغيير يحتاج حفظ (اللعبة مسجّلة مسبقاً بنفس البيانات)."
           else
-            git commit -m "إضافة بطاقة لعبة إلى Green Light"
-            git push origin HEAD:main
+            git commit -m "إضافة لعبة: ${{ inputs.game_title }} (${{ inputs.category }})"
+            git push
           fi
