@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="UTF-8">
+<title>مضرب</title>
+<meta name="gigen-title" content="مضرب">
+<meta name="gigen-desc" content="مضرب كلاسيكي ضد بوت. حرك مضربك وسجل قبل خصمك.">
+<meta name="gigen-color" content="#4c9bff">
+<meta name="gigen-category" content="أركيد">
+<meta name="gigen-players" content="1-2">
+<meta name="gigen-price" content="7">
+<meta name="gigen-rent" content="hour:150,day:700,month:4000,year:15000">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{display:block;width:100vw;height:100vh;object-fit:contain}</style>
+</head><body><canvas id="c" width="1280" height="720"></canvas>
+<script>
+const ctx = document.getElementById('c').getContext('2d');
+const W=1280,H=720,PW=18,PH=110,BS=16;
+const dz = v => Math.abs(v) < 0.15 ? 0 : v;
+function pad(i){ return (navigator.getGamepads()||[])[i] || null; }
+var p1={y:H/2-PH/2,s:0}, p2={y:H/2-PH/2,s:0}, ball={x:W/2,y:H/2,vx:420,vy:260};
+var started=false, msg='اضغط P1 للبدء — حرّك بالعصا أو ↑↓';
+function resetBall(dir){ ball.x=W/2; ball.y=H/2; ball.vx=420*dir; ball.vy=(Math.random()*2-1)*260; }
+function clamp(v,a,b){ return Math.max(a,Math.min(b,v)); }
+let last=performance.now();
+function frame(t){
+  const dt=Math.min(0.033,(t-last)/1000); last=t;
+  const g1=pad(0), g2=pad(1);
+  if(g1){
+    if(g1.buttons[0] && g1.buttons[0].pressed && !started){ started=true; resetBall(1); }
+    var mv1 = g1.axes&&g1.axes.length? dz(g1.axes[1]) : 0;
+    if(!mv1){ if(g1.buttons[13]&&g1.buttons[13].pressed) mv1=1; else if(g1.buttons[12]&&g1.buttons[12].pressed) mv1=-1; }
+    p1.y=clamp(p1.y+mv1*560*dt,0,H-PH);
+  }
+  if(g2){
+    var mv2 = g2.axes&&g2.axes.length? dz(g2.axes[1]) : 0;
+    if(!mv2){ if(g2.buttons[13]&&g2.buttons[13].pressed) mv2=1; else if(g2.buttons[12]&&g2.buttons[12].pressed) mv2=-1; }
+    p2.y=clamp(p2.y+mv2*560*dt,0,H-PH);
+  } else if(started){
+    // بوت بسيط يتبع الكورة
+    var target=ball.y-PH/2, cy=p2.y, diff=target-cy;
+    p2.y=clamp(cy+clamp(diff,-520*dt,520*dt),0,H-PH);
+  }
+  if(started){
+    ball.x+=ball.vx*dt; ball.y+=ball.vy*dt;
+    if(ball.y<BS/2){ball.y=BS/2;ball.vy*=-1;} if(ball.y>H-BS/2){ball.y=H-BS/2;ball.vy*=-1;}
+    if(ball.x<60+PW && ball.x>60 && ball.y>p1.y && ball.y<p1.y+PH && ball.vx<0){ ball.vx*=-1.06; ball.vy+=(ball.y-(p1.y+PH/2))*2; }
+    if(ball.x>W-60-PW && ball.x<W-60 && ball.y>p2.y && ball.y<p2.y+PH && ball.vx>0){ ball.vx*=-1.06; ball.vy+=(ball.y-(p2.y+PH/2))*2; }
+    if(ball.x<-40){ p2.s++; resetBall(1); } if(ball.x>W+40){ p1.s++; resetBall(-1); }
+  }
+  ctx.fillStyle='#050912'; ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle='#ffffff22'; ctx.setLineDash([14,14]); ctx.beginPath(); ctx.moveTo(W/2,0); ctx.lineTo(W/2,H); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle='#4c9bff'; ctx.fillRect(60,p1.y,PW,PH);
+  ctx.fillStyle='#ff6b6b'; ctx.fillRect(W-60-PW,p2.y,PW,PH);
+  ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(ball.x,ball.y,BS/2,0,7); ctx.fill();
+  ctx.font='700 64px system-ui'; ctx.textAlign='center'; ctx.fillStyle='#ffffffcc';
+  ctx.fillText(p1.s, W/2-80, 90); ctx.fillText(p2.s, W/2+80, 90);
+  if(!started){ ctx.font='700 30px system-ui'; ctx.fillStyle='#fff'; ctx.fillText(msg, W/2, H/2+80); }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script></body></html>
