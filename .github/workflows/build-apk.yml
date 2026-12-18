@@ -69,6 +69,8 @@ jobs:
           pluginManagement {
               repositories {
                   google()
+                  // Google-hosted mirror of Maven Central reduces failures from Central rate limits.
+                  maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
                   mavenCentral()
                   gradlePluginPortal()
               }
@@ -77,6 +79,8 @@ jobs:
               repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
               repositories {
                   google()
+                  // Google-hosted mirror of Maven Central reduces failures from Central rate limits.
+                  maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
                   mavenCentral()
               }
           }
@@ -436,7 +440,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gradle --no-daemon --no-build-cache --rerun-tasks --stacktrace clean assembleDebug
+          # Retry transient repository throttling/network failures without masking real compile errors.
+          attempt=1
+          until gradle --no-daemon --no-build-cache --rerun-tasks --stacktrace clean assembleDebug; do
+            if [ "$attempt" -ge 3 ]; then
+              echo "::error::Gradle build failed after $attempt attempts."
+              exit 1
+            fi
+            echo "::warning::Gradle build attempt $attempt failed; retrying after a short delay."
+            sleep $((attempt * 20))
+            attempt=$((attempt + 1))
+          done
 
       - name: Verify APK output
         working-directory: GigenLite-full-v29/GigenLite
