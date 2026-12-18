@@ -213,6 +213,30 @@ public class GigenWebBridge {
         }
     }
 
+    /**
+     * يقرأ ملف لعبة مضمّناً داخل APK مباشرة.
+     * لا نستخدم fetch(file://) لأن WebView قد يمنعه بسياسة CORS.
+     * نقبل مسارات games/*.html فقط لمنع الوصول إلى أصول أخرى.
+     */
+    @JavascriptInterface
+    public String getGameHtml(String relativePath) {
+        if (relativePath == null || !relativePath.startsWith("games/")
+                || relativePath.contains("..") || relativePath.contains("\\")
+                || relativePath.startsWith("/") || !relativePath.toLowerCase(java.util.Locale.ROOT).endsWith(".html")) {
+            android.util.Log.e("GreenLightGames", "Rejected invalid game asset path: " + relativePath);
+            return "";
+        }
+        try (InputStream in = ctx.getAssets().open(relativePath);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[16384];
+            for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+            return out.toString("UTF-8");
+        } catch (Exception e) {
+            android.util.Log.e("GreenLightGames", "Unable to read game asset: " + relativePath, e);
+            return "";
+        }
+    }
+
     private String readAsset() throws IOException {
         try (InputStream in = ctx.getAssets().open(asset)) {
             ByteArrayOutputStream o = new ByteArrayOutputStream();
