@@ -432,7 +432,7 @@ jobs:
           test -s app/build/outputs/apk/debug/app-debug.apk
           ls -lh app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Verify every indexed game is packaged inside the APK
+      - name: Final check: verify all game cards and assets in the new APK
         working-directory: GigenLite-full-v29/GigenLite
         shell: bash
         run: |
@@ -450,14 +450,24 @@ jobs:
               games = json.loads(z.read(index_name).decode('utf-8'))
               if not isinstance(games, list) or not games:
                   raise SystemExit('::error::APK contains an empty or invalid game index')
-              required_game = 'assets/games/يوم من زمان 3D (4).html'
-              if required_game not in names or z.getinfo(required_game).file_size == 0:
-                  raise SystemExit('::error::The external game يوم من زمان 3D is not packaged as a full asset.')
-              for game in games:
+              required_fields = ('id', 'url', 'title', 'desc', 'category', 'players', 'color', 'cover')
+              seen_ids = set()
+              for number, game in enumerate(games, 1):
+                  if not isinstance(game, dict):
+                      raise SystemExit(f'::error::Game card #{number} is not a valid object.')
+                  for field in required_fields:
+                      if not game.get(field):
+                          raise SystemExit(f'::error::Game card #{number} is missing {field}.')
+                  game_id = str(game['id'])
+                  if game_id in seen_ids:
+                      raise SystemExit(f'::error::Duplicate game card id: {game_id}')
+                  seen_ids.add(game_id)
                   rel = PurePosixPath(str(game['url']))
+                  if rel.is_absolute() or '..' in rel.parts or not str(rel).startswith('games/'):
+                      raise SystemExit(f'::error::Invalid game asset path in card {game_id}: {rel}')
                   asset_name = 'assets/' + str(rel)
                   if asset_name not in names or not z.getinfo(asset_name).file_size:
-                      raise SystemExit(f'::error::APK is missing game asset: {asset_name}')
+                      raise SystemExit(f'::error::APK is missing game asset for card {game_id}: {asset_name}')
               # Verify EVERY file in the checked-out games directory, not only index entries.
               from pathlib import Path
               game_root = Path('app/src/main/assets/games')
@@ -478,7 +488,7 @@ jobs:
                   raise SystemExit('::error::APK shell is missing the game-library sources')
               if 'function readMeta' not in shell or 'gigen-title' not in shell:
                   raise SystemExit('::error::APK shell is missing game-card metadata parsing')
-              print(f'APK contains {len(games)} indexed game(s) and all {copied} files from the games folder, microphone/vibration permissions, and the Android game bridge.')
+              print(f'FINAL CHECK PASSED: {len(games)} game cards have complete metadata, unique IDs and packaged HTML assets; all {copied} games-folder files are present and size-matched.')
           PY
           APK="app/build/outputs/apk/debug/app-debug.apk"
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
