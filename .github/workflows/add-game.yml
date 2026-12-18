@@ -20,29 +20,10 @@ on:
         type: string
         default: ''
       category:
-        description: 'قسم بديل للعبة الواحدة فقط (اختياري؛ الافتراضي يُقرأ من gigen-category)'
+        description: 'قسم بديل اختياري للعبة الواحدة؛ اتركه فارغاً لاستخدام gigen-category داخل HTML (مثل أكشن أو action)'
         required: false
-        type: choice
-        options:
-          - ''
-          - مغامرة
-          - سباق
-          - سيارات
-          - أكشن
-          - قتال
-          - تصويب
-          - رياضة
-          - كرة قدم
-          - ألغاز
-          - ذكاء
-          - استراتيجية
-          - محاكاة
-          - رعب
-          - أطفال
-          - تعليمية
-          - أركيد
-          - ورق ولوحية
-          - أخرى
+        type: string
+        default: ''
 
 permissions:
   contents: write
