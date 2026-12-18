@@ -344,7 +344,7 @@ jobs:
         run: |
           set -euo pipefail
           test -s app/src/main/assets/games/index.json
-          test -s app/src/main/assets/games/يوم من زمان 3D (4).html
+          test -s app/src/main/assets/games/"يوم من زمان 3D (4).html"
           # Audit every Android permission used by the current V29 implementation.
           for permission in \
             android.permission.INTERNET \
