@@ -1,1 +1,13 @@
-[{"id":"paddle","url":"games/paddle.html","category":"arcade"}]
+[
+  {
+    "id": "paddle",
+    "url": "games/paddle.html",
+    "category": "arcade"
+  },
+  {
+    "id": "3d-4",
+    "title": "يوم من زمان 3D (4).html",
+    "url": "games/يوم من زمان 3D (4).html",
+    "category": "action"
+  }
+]
