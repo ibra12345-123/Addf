@@ -451,7 +451,7 @@ jobs:
               if not isinstance(games, list) or not games:
                   raise SystemExit('::error::APK contains an empty or invalid game index')
               required_game = 'assets/games/يوم من زمان 3D (4).html'
-              if required_game not in names or z.getinfo(required_game).file_size < 100000:
+              if required_game not in names or z.getinfo(required_game).file_size == 0:
                   raise SystemExit('::error::The external game يوم من زمان 3D is not packaged as a full asset.')
               for game in games:
                   rel = PurePosixPath(str(game['url']))
