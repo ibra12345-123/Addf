@@ -62,6 +62,8 @@ jobs:
           test -s app/src/main/java/gigen/lite/web/GigenWebBridge.java
           test -s app/src/main/java/gigen/lite/web/GigenRecordActivity.java
           test -s app/src/main/java/gigen/lite/web/GigenRecordService.java
+          grep -q 'public String getGames()' app/src/main/java/gigen/lite/web/GigenWebBridge.java
+          grep -q 'getAssets().open("games/index.json")' app/src/main/java/gigen/lite/web/GigenWebBridge.java
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
