@@ -420,37 +420,40 @@ jobs:
           python3 - <<'PY'
           import json
           import zipfile
-          from pathlib import PurePosixPath
+          import unicodedata
+          from pathlib import Path, PurePosixPath
           apk = 'app/build/outputs/apk/debug/app-debug.apk'
+          norm = lambda value: unicodedata.normalize('NFC', value)
           with zipfile.ZipFile(apk) as z:
-              names = set(z.namelist())
-              index_name = 'assets/games/index.json'
-              if index_name not in names:
+              # ZIP entry names can use a different Unicode normalization form than Git filenames.
+              entries = {norm(name): name for name in z.namelist()}
+              index_key = 'assets/games/index.json'
+              if index_key not in entries:
                   raise SystemExit('::error::APK is missing assets/games/index.json')
-              games = json.loads(z.read(index_name).decode('utf-8'))
+              games = json.loads(z.read(entries[index_key]).decode('utf-8'))
               if not isinstance(games, list) or not games:
                   raise SystemExit('::error::APK contains an empty or invalid game index')
               for game in games:
                   rel = PurePosixPath(str(game['url']))
-                  asset_name = 'assets/' + str(rel)
-                  if asset_name not in names or not z.getinfo(asset_name).file_size:
-                      raise SystemExit(f'::error::APK is missing game asset: {asset_name}')
+                  asset_key = norm('assets/' + str(rel))
+                  if asset_key not in entries or not z.getinfo(entries[asset_key]).file_size:
+                      raise SystemExit(f'::error::APK is missing game asset: {asset_key}')
               # Verify EVERY file in the checked-out games directory, not only index entries.
-              from pathlib import Path
               game_root = Path('app/src/main/assets/games')
               copied = 0
               for source in game_root.rglob('*'):
                   if not source.is_file():
                       continue
-                  asset_name = 'assets/' + source.relative_to('app/src/main/assets').as_posix()
-                  if asset_name not in names:
-                      raise SystemExit(f'::error::APK omitted a file from the games folder: {asset_name}')
-                  if z.getinfo(asset_name).file_size != source.stat().st_size:
-                      raise SystemExit(f'::error::APK game file size mismatch: {asset_name}')
+                  asset_key = norm('assets/' + source.relative_to('app/src/main/assets').as_posix())
+                  if asset_key not in entries:
+                      raise SystemExit(f'::error::APK omitted a file from the games folder: {asset_key}')
+                  if z.getinfo(entries[asset_key]).file_size != source.stat().st_size:
+                      raise SystemExit(f'::error::APK game file size mismatch: {asset_key}')
                   copied += 1
               if copied == 0:
                   raise SystemExit('::error::The games folder is empty; refusing to publish an app-only APK.')
-              shell = z.read('assets/shell.html').decode('utf-8')
+              shell_key = 'assets/shell.html'
+              shell = z.read(entries[shell_key]).decode('utf-8')
               if 'AN.getGames' not in shell or 'games/index.json' not in shell:
                   raise SystemExit('::error::APK shell is missing the game-library sources')
               if 'function readMeta' not in shell or 'gigen-title' not in shell:
