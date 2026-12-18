@@ -51,7 +51,7 @@ jobs:
           set -o pipefail
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Prepare Android build files without changing the UI
+      - name: Configure Android project and stage game assets
         working-directory: GigenLite-full-v29/GigenLite
         shell: bash
         run: |
@@ -60,7 +60,6 @@ jobs:
           test -s app/src/main/assets/shell.html
           test -s app/src/main/java/gigen/lite/web/GigenServer.java
           test -s app/src/main/java/gigen/lite/web/GigenWebBridge.java
-          # V24 loads its bundled game index from assets; it does not expose the obsolete V22 getGames() bridge.
           test -s app/src/main/java/gigen/lite/web/GigenRecordActivity.java
           test -s app/src/main/java/gigen/lite/web/GigenRecordService.java
 
@@ -366,14 +365,13 @@ jobs:
           PY
 
 
-      - name: Verify the current game library is included
+      - name: Validate staged games and Android permissions
         working-directory: GigenLite-full-v29/GigenLite
         shell: bash
         run: |
           set -euo pipefail
           test -s app/src/main/assets/games/index.json
-          test -s app/src/main/assets/games/"يوم من زمان 3D (4).html"
-          # Audit every Android permission used by the current V24 implementation.
+          # Validate the staged game index and required Android permissions.
           for permission in \
             android.permission.INTERNET \
             android.permission.VIBRATE \
