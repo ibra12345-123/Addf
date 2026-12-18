@@ -478,7 +478,7 @@ jobs:
                   raise SystemExit('::error::APK shell is missing the game-library sources')
               if 'function readMeta' not in shell or 'gigen-title' not in shell:
                   raise SystemExit('::error::APK shell is missing game-card metadata parsing')
-              print(f'APK contains {len(games)} indexed game(s) and all {copied} files from the games folder, including يوم من زمان 3D ({z.getinfo(required_game).file_size} bytes), microphone/vibration permissions, and the Android game bridge.')
+              print(f'APK contains {len(games)} indexed game(s) and all {copied} files from the games folder, microphone/vibration permissions, and the Android game bridge.')
           PY
           APK="app/build/outputs/apk/debug/app-debug.apk"
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
