@@ -2241,10 +2241,15 @@ var SHIM = '<script>(function(){var P=parent.__GL;'+
  'AudioNode.prototype.connect=function(t){var a=arguments;if(t&&t.constructor&&t.constructor.name==="AudioDestinationNode"&&this.context===t.context){a=[out(this.context)].concat([].slice.call(arguments,1));}return oc.apply(this,a);};'+
  'AudioNode.prototype.disconnect=function(t){var a=arguments;if(t&&t.constructor&&t.constructor.name==="AudioDestinationNode"&&this.context.__glOut){a=[this.context.__glOut].concat([].slice.call(arguments,1));}return od.apply(this,a);};}'+
  '})();<\/script>';
-function inject(html){
+function inject(html, gameUrl){
+  var base='';
+  if(gameUrl && AN){
+    // Resolve relative files beside the original HTML inside APK assets.
+    base='<base href="file:///android_asset/'+encodeURI(String(gameUrl).replace(/^\\/+/,''))+'">';
+  }
   var m=html.match(/<head[^>]*>/i)||html.match(/<html[^>]*>/i)||html.match(/<!doctype[^>]*>/i);
-  if(m){var i=m.index+m[0].length;return html.slice(0,i)+SHIM+html.slice(i);}
-  return SHIM+html;
+  if(m){var i=m.index+m[0].length;return html.slice(0,i)+base+SHIM+html.slice(i);}
+  return base+SHIM+html;
 }
 var gains=[];
 function launch(g){
@@ -2255,13 +2260,23 @@ function launch(g){
   playT0=Date.now(); lastG={id:g.id,title:g.title}; try{localStorage.setItem('gl-last',JSON.stringify(lastG));}catch(e){}
   mode='play'; document.body.classList.add('playing'); $('loading').style.display='flex'; $('loading').textContent='جاري تحميل '+g.title+'…';
   current=g; gains=[];
-  fetch(g.url).then(function(r){if(!r.ok)throw new Error(r.status);return r.text();}).then(function(html){
+  var htmlPromise;
+  try{
+    if(AN&&AN.getGameHtml){
+      var bundledHtml=AN.getGameHtml(g.url);
+      if(!bundledHtml)throw new Error('APK game asset is empty: '+g.url);
+      htmlPromise=Promise.resolve(bundledHtml);
+    }else{
+      htmlPromise=fetch(g.url).then(function(r){if(!r.ok)throw new Error(r.status);return r.text();});
+    }
+  }catch(loadError){htmlPromise=Promise.reject(loadError);}
+  htmlPromise.then(function(html){
     if(mode!=='play')return;
     splitSup=/name=["']gigen-split["']/i.test(html);
     if(!LAN){ metaCache[g.id]=readMeta(html); applyMeta(g); if(isLocked(g)){ exitGame(); refreshView(); askUnlock(g); return; } }
     gf().onload=function(){ $('loading').style.display='none'; onGameLoaded(); };
-    gf().srcdoc=inject(html);
-  }).catch(function(e){toast('تعذّر فتح اللعبة');exitGame();});
+    gf().srcdoc=inject(html,g.url);
+  }).catch(function(e){console.error('GreenLight game load failed:',g.id,g.url,e);toast('تعذّر فتح اللعبة: '+(g.title||g.id));exitGame();});
 }
 var current=null;
 function exitGame(){
@@ -2378,7 +2393,17 @@ function loadGames(){
     }
     games.forEach(applyMeta); refreshView();
     Promise.all(games.map(function(g){
-      return fetch(g.url).then(function(r){if(!r.ok)throw 0;return r.text();}).then(function(h){metaCache[g.id]=readMeta(h);g.html=h;}).catch(function(){});
+      var htmlTask;
+      try{
+        if(AN&&AN.getGameHtml){
+          var bundledHtml=AN.getGameHtml(g.url);
+          if(!bundledHtml)throw new Error('Missing APK game asset: '+g.url);
+          htmlTask=Promise.resolve(bundledHtml);
+        }else{
+          htmlTask=fetch(g.url).then(function(r){if(!r.ok)throw new Error(r.status);return r.text();});
+        }
+      }catch(loadError){htmlTask=Promise.reject(loadError);}
+      return htmlTask.then(function(h){metaCache[g.id]=readMeta(h);g.html=h;}).catch(function(e){console.warn('Game metadata preload failed:',g.id,g.url,e);});
     })).then(function(){ if(seq!==loadSeq)return; games.forEach(applyMeta); refreshView(); publish(); });
   };
   if(LAN) fetch('/api/library',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){ if(d.code){room=d.code;$('code').textContent=room;$('pill').style.display='';} done(d.games); }).catch(function(){toast('تعذّر جلب الألعاب من الجوال');});
