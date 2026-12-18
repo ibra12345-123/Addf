@@ -199,6 +199,20 @@ public class GigenWebBridge {
 
     @JavascriptInterface public String recState() { return GigenRecordService.state; }
 
+    /** يقرأ فهرس الألعاب من assets مباشرة؛ fetch(file://) قد يُحجب في WebView بسبب CORS. */
+    @JavascriptInterface
+    public String getGames() {
+        try (InputStream in = ctx.getAssets().open("games/index.json");
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+            return out.toString("UTF-8");
+        } catch (Exception e) {
+            android.util.Log.e("GreenLightGames", "Unable to read games/index.json from APK assets", e);
+            return "[]";
+        }
+    }
+
     private String readAsset() throws IOException {
         try (InputStream in = ctx.getAssets().open(asset)) {
             ByteArrayOutputStream o = new ByteArrayOutputStream();
