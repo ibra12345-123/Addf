@@ -2245,7 +2245,7 @@ function inject(html, gameUrl){
   var base='';
   if(gameUrl && AN){
     // Resolve relative files beside the original HTML inside APK assets.
-    base='<base href="file:///android_asset/'+encodeURI(String(gameUrl).replace(/^\\/+/,''))+'">';
+    base='<base href="file:///android_asset/'+encodeURI(String(gameUrl))+'">';
   }
   var m=html.match(/<head[^>]*>/i)||html.match(/<html[^>]*>/i)||html.match(/<!doctype[^>]*>/i);
   if(m){var i=m.index+m[0].length;return html.slice(0,i)+base+SHIM+html.slice(i);}
