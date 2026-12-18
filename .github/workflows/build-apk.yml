@@ -361,7 +361,7 @@ jobs:
                   for game in games:
                       if game.get('url') == old_url:
                           game['url'] = new_url
-          index.write_text(json.dumps(games, ensure_ascii=False, indent=2) + '\\n', encoding='utf-8')
+          index.write_text(json.dumps(games, ensure_ascii=False, indent=2) + chr(10), encoding='utf-8')
           print('Prepared ASCII-safe APK asset filenames; game HTML contents are unchanged.')
           PY
 
